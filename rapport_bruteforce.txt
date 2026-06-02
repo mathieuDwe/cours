@@ -1,0 +1,9 @@
+=== Rapport Brute Force SSH ===
+Généré le : 2026-06-02 14:37:27
+Seuil     : 3 tentatives
+===================================
+
+IPs suspectes (2) :
+
+  45.83.12.9         → 4 tentatives
+  192.168.1.10       → 3 tentatives
