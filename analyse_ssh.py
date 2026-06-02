@@ -5,6 +5,7 @@ Date : 2024-06-15
 Version : 1.0
 """
 
+import os
 import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
@@ -15,6 +16,10 @@ SEUIL = 3
 
 
 def analyser_logs(chemin):
+    # Vérification : le fichier existe-t-il ?
+    if not os.path.exists(chemin):
+        raise FileNotFoundError(f"Fichier introuvable : {chemin}")
+
     tentatives = Counter()
     with open(chemin, encoding="utf-8") as f:
         for ligne in f:

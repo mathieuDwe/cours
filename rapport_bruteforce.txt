@@ -1,5 +1,5 @@
 === Rapport Brute Force SSH ===
-Généré le : 2026-06-02 14:37:27
+Généré le : 2026-06-02 14:47:49
 Seuil     : 3 tentatives
 ===================================
 
