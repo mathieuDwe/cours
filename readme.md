@@ -41,3 +41,17 @@ docker-compose exec backend pytest
 docker-compose exec backend ruff check app tests
 ./scripts/smoke-test.sh
 ```
+
+## Rapport de tests
+
+Générer un rapport Markdown qui compte les bugs, les énumère et décrit les corrections appliquées :
+
+```bash
+python3 scripts/generate-test-report.py
+```
+
+Le rapport est créé dans :
+
+```text
+docs/reports/test-report.md
+```
