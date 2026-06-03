@@ -1,0 +1,83 @@
+{
+    "$schema": "https://opencode.ai/config.json",
+    "enabled_providers": [
+        "openai"
+    ],
+    "default_agent": "scrum-master",
+    "model": "{env:OPENCODE_MODEL}",
+    "small_model": "{env:OPENCODE_SMALL_MODEL}",
+    "instructions": [
+        ".opencode/agents/AGENTS.md",
+        "README.md"
+    ],
+    "permission": {
+        "*": "ask",
+        "edit": "ask",
+        "bash": {
+            "*": "ask",
+            "git status*": "allow",
+            "git diff*": "allow",
+            "git log*": "allow",
+            "git branch*": "allow",
+            "git fetch*": "ask",
+            "ls*": "allow",
+            "find*": "allow",
+            "grep*": "allow",
+            "python -m pytest*": "allow",
+            "pytest*": "allow",
+            "ruff*": "allow",
+            "docker compose ps*": "allow",
+            "docker compose logs*": "ask",
+            "gh issue view*": "allow",
+            "gh issue list*": "allow",
+            "gh project item-list*": "allow",
+            "gh auth status*": "allow",
+            "gh issue create*": "ask",
+            "gh issue edit*": "ask",
+            "gh project item-add*": "ask",
+            "gh project item-edit*": "ask",
+            "git push*": "allow",
+            "rm -rf*": "deny"
+        },
+        "skill": {
+            "*": "allow"
+        },
+        "task": {
+            "*": "ask",
+            "cybersecurity-engineer": "allow",
+            "software-engineer": "allow",
+            "qa-tester": "allow",
+            "devops-engineer": "ask"
+        }
+    },
+    "agent": {
+        "scrum-master": {
+            "mode": "primary",
+            "description": "Scrum Master et chef de projet technique : découpage des phases, priorisation du backlog réseau et suivi Git.",
+            "prompt": "{file:.opencode/agents/scrum-master.md}"
+        },
+        "cybersecurity-engineer": {
+            "mode": "subagent",
+            "description": "Security Tech Lead : conception de la logique abstraite de scan, mapping MITRE ATT&CK, et gestion théorique des tests d'accès.",
+            "prompt": "{file:.opencode/agents/cybersecurity-engineer.md}",
+            "permission": {
+                "edit": "deny"
+            }
+        },
+        "software-engineer": {
+            "mode": "subagent",
+            "description": "Développeur Fullstack Python/FastAPI, MongoDB et frontend Tailwind CSS.",
+            "prompt": "{file:.opencode/agents/software-engineer.md}"
+        },
+        "qa-tester": {
+            "mode": "subagent",
+            "description": "Testeur QA : validation unitaire et intégration des workflows d'analyse automatisés.",
+            "prompt": "{file:.opencode/agents/qa-tester.md}"
+        },
+        "devops-engineer": {
+            "mode": "subagent",
+            "description": "DevOps : orchestration via Docker Compose du backend FastAPI, de la base MongoDB et du frontend.",
+            "prompt": "{file:.opencode/agents/devops-engineer.md}"
+        }
+    }
+}
