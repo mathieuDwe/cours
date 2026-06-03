@@ -116,6 +116,29 @@ def test_create_campaign_outside_scope_is_blocked(fake_db: FakeDatabase) -> None
     assert response.json()["detail"] == "All targets must be inside an authorized scope"
 
 
+def test_create_campaign_with_unknown_scope_returns_404(fake_db: FakeDatabase) -> None:
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/campaigns",
+            json={
+                "name": "Unknown scope campaign",
+                "targets": ["192.168.1.10"],
+                "scope_id": "missing-scope",
+                "ports": [80],
+            },
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Active authorized scope not found"
+
+
+def test_create_campaign_with_invalid_payload_returns_422(fake_db: FakeDatabase) -> None:
+    with TestClient(app) as client:
+        response = client.post("/api/campaigns", json={"name": "x"})
+
+    assert response.status_code == 422
+
+
 def test_start_campaign_completes_dry_run(fake_db: FakeDatabase) -> None:
     with TestClient(app) as client:
         scope = client.post("/api/scopes", json={"name": "Lab LAN", "cidrs": ["192.168.1.0/24"]}).json()
@@ -128,3 +151,11 @@ def test_start_campaign_completes_dry_run(fake_db: FakeDatabase) -> None:
     assert response.status_code == 200
     assert response.json()["status"] == "completed"
     assert response.json()["mode"] == "dry-run"
+
+
+def test_start_unknown_campaign_returns_404(fake_db: FakeDatabase) -> None:
+    with TestClient(app) as client:
+        response = client.post("/api/campaigns/missing-campaign/start")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Campaign not found"

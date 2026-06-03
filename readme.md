@@ -13,7 +13,7 @@ Application de découverte et d'analyse réseau pour un cadre de laboratoire ou 
 
 ```bash
 cp .env.example .env
-docker compose up --build
+docker-compose up --build
 ```
 
 Services :
@@ -39,4 +39,5 @@ docker-compose up -d
 curl http://localhost:8000/health
 docker-compose exec backend pytest
 docker-compose exec backend ruff check app tests
+./scripts/smoke-test.sh
 ```
