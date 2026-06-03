@@ -34,9 +34,9 @@ Services :
 ## Validation
 
 ```bash
-docker compose build
-docker compose up -d
+docker-compose build
+docker-compose up -d
 curl http://localhost:8000/health
-docker compose exec backend pytest
-docker compose exec backend ruff check app tests
+docker-compose exec backend pytest
+docker-compose exec backend ruff check app tests
 ```
