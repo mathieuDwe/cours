@@ -1,0 +1,11 @@
+db = db.getSiblingDB(process.env.MONGO_INITDB_DATABASE || "network_lab");
+db.createCollection("authorized_scopes");
+db.createCollection("campaigns");
+db.createCollection("hosts");
+db.createCollection("services");
+db.createCollection("vulnerabilities");
+db.createCollection("mitre_mappings");
+db.createCollection("audit_logs");
+db.authorized_scopes.createIndex({ name: 1 }, { unique: true });
+db.campaigns.createIndex({ status: 1, created_at: -1 });
+db.audit_logs.createIndex({ timestamp: -1 });

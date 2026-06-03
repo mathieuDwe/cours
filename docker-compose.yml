@@ -1,0 +1,67 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: network_lab_mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-change_me}
+      MONGO_INITDB_DATABASE: ${MONGO_INITDB_DATABASE:-network_lab}
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+      - ./mongo/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "-u", "${MONGO_INITDB_ROOT_USERNAME:-admin}", "-p", "${MONGO_INITDB_ROOT_PASSWORD:-change_me}", "--authenticationDatabase", "admin", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  backend:
+    build:
+      context: ./backend
+    container_name: network_lab_backend
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      MONGO_URI: ${MONGO_URI:-mongodb://admin:change_me@mongo:27017/network_lab?authSource=admin}
+      ENABLE_PHASE2_AUTH_TESTS: ${ENABLE_PHASE2_AUTH_TESTS:-false}
+      AUTHORIZED_TARGET_RANGES: ${AUTHORIZED_TARGET_RANGES:-127.0.0.0/8,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12}
+      MAX_PORTS_PER_HOST: ${MAX_PORTS_PER_HOST:-100}
+      MAX_CONCURRENT_SCANS: ${MAX_CONCURRENT_SCANS:-5}
+      SCAN_TIMEOUT_SECONDS: ${SCAN_TIMEOUT_SECONDS:-5}
+      AUTH_TEST_MAX_ATTEMPTS: ${AUTH_TEST_MAX_ATTEMPTS:-3}
+      AUTH_TEST_DELAY_MS: ${AUTH_TEST_DELAY_MS:-1000}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: network_lab_frontend
+    environment:
+      VITE_API_URL: http://localhost:${BACKEND_PORT:-8000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  mongo_data:
