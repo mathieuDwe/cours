@@ -102,3 +102,68 @@ class SqlmapDumpRequest(BaseModel):
     scan_id: str
     database: str
     table: str
+
+
+# --- Network Scan Models (nmap) ---
+
+class NetworkScanRequest(BaseModel):
+    target: str = Field(min_length=1, max_length=256, description="Cible : IP, hostname, ou range CIDR")
+    ports: str | None = Field(default=None, description="Ports à scanner (ex: '22,80,443' ou '1-1000')")
+    arguments: str | None = Field(default=None, description="Arguments nmap supplémentaires")
+    timeout: int = Field(default=300, ge=10, le=600, description="Timeout en secondes")
+
+
+class NetworkScanResponse(BaseModel):
+    scan_id: str
+    target: str
+    status: str  # completed, error, timeout
+    hosts: list[dict] = Field(default_factory=list)
+    total_hosts: int = 0
+    total_open_ports: int = 0
+    duration_seconds: float = 0.0
+    started_at: str = ""
+    completed_at: str = ""
+    error: str | None = None
+    warning: str | None = None
+
+
+# --- CVE / MITRE Models ---
+
+class CveLookupRequest(BaseModel):
+    services: list[dict] = Field(description="Liste de services {product, version, port}")
+
+
+class CveLookupResponse(BaseModel):
+    results: list[dict] = Field(default_factory=list)
+    total: int = 0
+
+
+class BruteForceRequest(BaseModel):
+    host: str = Field(min_length=1, max_length=256)
+    service: str = Field(default="SSH", description="SSH, FTP, HTTP, HTTPS")
+    port: int | None = Field(default=None, ge=1, le=65535)
+    usernames: list[str] | None = None
+    passwords: list[str] | None = None
+    delay_ms: int = Field(default=500, ge=0, le=5000)
+    max_attempts: int = Field(default=100, ge=1, le=1000)
+
+
+class BruteForceResponse(BaseModel):
+    scan_id: str
+    host: str
+    service: str
+    port: int
+    status: str
+    started_at: str = ""
+    completed_at: str = ""
+    duration_seconds: float = 0.0
+    attempts: int = 0
+    total_possible: int = 0
+    success: bool = False
+    credentials: dict | None = None
+    logs: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
+class EnrichScanRequest(BaseModel):
+    hosts: list[dict] = Field(default_factory=list, description="Liste des hôtes issus d'un scan nmap")

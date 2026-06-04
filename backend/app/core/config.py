@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_env: str = "development"
+    # SECURITY: MongoDB URI must be set via environment variable, not hardcoded
     mongo_uri: str = "mongodb://admin:change_me@mongo:27017/network_lab?authSource=admin"
     enable_phase2_auth_tests: bool = False
     authorized_target_ranges: str = "127.0.0.0/8,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"
@@ -16,10 +17,16 @@ class Settings(BaseSettings):
     scan_timeout_seconds: int = Field(default=5, ge=1, le=60)
     auth_test_max_attempts: int = Field(default=3, ge=0, le=10)
     auth_test_delay_ms: int = Field(default=1000, ge=0, le=60000)
+    # CORS origins (comma-separated, default to localhost for dev)
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     @property
     def authorized_networks(self) -> list[str]:
         return [item.strip() for item in self.authorized_target_ranges.split(",") if item.strip()]
+
+    @property
+    def cors_allowed_origins(self) -> list[str]:
+        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
 
 
 @lru_cache

@@ -9,8 +9,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.db.mongo import close_mongo, connect_mongo, get_database
 from app.models.schemas import AuditLog, AuthorizedScope, AuthorizedScopeCreate, Campaign, CampaignCreate, SqlmapScanRequest, SqlmapDumpRequest
+from app.routers.network_scan import router as network_scan_router
+from app.routers.vuln_scan import router as vuln_scan_router
+from app.routers.bruteforce_scan import router as bruteforce_scan_router
 from app.scanners.sqlmap_scanner import run_sqlmap_scan, run_sqlmap_tables_dump
 from app.security.scope_guard import all_targets_authorized
+from app.security.middleware import SecurityMiddleware
 
 
 @asynccontextmanager
@@ -29,13 +33,22 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+settings = get_settings()
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=settings.cors_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(SecurityMiddleware)
+
+# Inclure les routeurs
+app.include_router(network_scan_router)
+app.include_router(vuln_scan_router)
+app.include_router(bruteforce_scan_router)
 
 
 async def log_action(log: AuditLog) -> None:

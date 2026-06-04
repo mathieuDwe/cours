@@ -7,3 +7,10 @@ L'équipe est organisée selon un flux de traitement strict pour concevoir l'app
 3. **software-engineer (Subagent) :** Code l'API FastAPI, assure le stockage MongoDB et assemble l'interface Tailwind CSS.
 4. **qa-tester (Subagent) :** Valide le comportement global de la chaîne de traitement automatisée avec pytest.
 5. **devops-engineer (Subagent) :** Orchestre et déploie l'infrastructure locale sous Docker Compose.
+6. **graphic-designer (Subagent) :** Expert UI/UX, refonte graphique complète, design system, data visualisation, animations.
+
+## Nouveaux Agents Spécialisés
+
+7. **security-hardening-agent (Subagent) :** Expert en sécurisation applicative. Audite le code OWASP, sécurise les endpoints API, implémente les headers de sécurité, vérifie les dépendances et gère les secrets. Utilise `bandit`, `safety`, `npm audit`.
+8. **code-quality-agent (Subagent) :** Expert en qualité logicielle. Améliore le typage, le linting (`ruff`), la couverture de tests (`pytest --cov`), refactorise le code complexe et applique les principes SOLID/clean code.
+9. **docker-security-agent (Subagent) :** Expert en sécurisation des conteneurs. Hardène les Dockerfiles (non-root, multi-stage), configure les réseaux isolés, ajoute les resource limits, scanne les images avec Trivy, et gère les secrets Docker.
