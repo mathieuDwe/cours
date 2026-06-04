@@ -43,6 +43,26 @@ class FakeCollection:
     def find(self, *_args: Any) -> FakeCursor:
         return FakeCursor(list(self.rows))
 
+    async def count_documents(self, query: dict[str, Any] | None = None) -> int:
+        if query is None:
+            return len(self.rows)
+        count = 0
+        for row in self.rows:
+            if all(row.get(key) == value for key, value in query.items()):
+                count += 1
+        return count
+
+    def aggregate(self, pipeline: list[dict[str, Any]]) -> FakeCursor:
+        # Simulation simple: regroupe par champ _id et compte
+        if pipeline and pipeline[0].get("$group", {}).get("_id") == "$action":
+            from collections import Counter
+            counter: Counter[str] = Counter()
+            for row in self.rows:
+                action = row.get("action", "unknown")
+                counter[action] += 1
+            return FakeCursor([{"_id": action, "count": count} for action, count in counter.items()])
+        return FakeCursor([])
+
     async def update_one(self, query: dict[str, Any], update: dict[str, Any]) -> None:
         row = await self.find_one(query)
         if row is not None:

@@ -69,3 +69,36 @@ class AuditLog(BaseModel):
     reason: str = ""
     campaign_id: str | None = None
     metadata: dict = Field(default_factory=dict)
+
+
+# --- SQLMap Injection Scan Models ---
+
+class SqlmapScanRequest(BaseModel):
+    url: str = Field(min_length=5, max_length=2048)
+    technique: str | None = Field(default=None, description="Technique d'injection: boolean_blind, time_blind, error_based, union_query, stacked_queries, out_of_band")
+    risk: int = Field(default=1, ge=1, le=3)
+    level: int = Field(default=1, ge=1, le=5)
+    data: str | None = Field(default=None, description="Données POST (ex: id=1&name=admin)")
+    cookie: str | None = Field(default=None, description="Cookie HTTP à inclure")
+    db_type: str | None = Field(default=None, description="Filtrer par type de base de données")
+
+
+class SqlmapScanResponse(BaseModel):
+    scan_id: str
+    url: str
+    status: str
+    is_vulnerable: bool
+    vulnerabilities: list[dict] = Field(default_factory=list)
+    db_info: dict = Field(default_factory=dict)
+    progress_logs: list[dict] = Field(default_factory=list)
+    mitre_mapping: list[dict] = Field(default_factory=list)
+    total_requests: int = 0
+    duration_seconds: float = 0.0
+    started_at: str = ""
+    completed_at: str = ""
+
+
+class SqlmapDumpRequest(BaseModel):
+    scan_id: str
+    database: str
+    table: str
