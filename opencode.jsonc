@@ -69,7 +69,7 @@
         },
         "qa-tester": {
             "mode": "subagent",
-            "description": "Testeur QA : validation unitaire et intégration des workflows d'analyse automatisés.",
+            "description": "QA Engineer Senior : tests unitaires, intégration, fonctionnels (E2E) et non-régression avec pytest, pytest-cov, pytest-mock.",
             "prompt": "{file:.opencode/agents/qa-tester.md}"
         },
         "devops-engineer": {
