@@ -12,8 +12,8 @@ Application de découverte et d'analyse réseau pour un cadre de laboratoire ou 
 ## Démarrage Docker
 
 ```bash
-cp .env.example .env
-docker-compose up --build
+
+docker-compose up -d
 ```
 
 Services :
