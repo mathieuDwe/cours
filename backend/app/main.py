@@ -8,11 +8,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.db.mongo import close_mongo, connect_mongo, get_database
-from app.models.schemas import AuditLog, AuthorizedScope, AuthorizedScopeCreate, Campaign, CampaignCreate, SqlmapScanRequest, SqlmapDumpRequest
+from app.models.schemas import AuditLog, AuthorizedScope, AuthorizedScopeCreate, Campaign, CampaignCreate, SqlmapScanRequest, SqlmapDumpRequest, SqlmapQueryRequest, SqlmapExportRequest, SqlmapModifyRequest
 from app.routers.network_scan import router as network_scan_router
 from app.routers.vuln_scan import router as vuln_scan_router
 from app.routers.bruteforce_scan import router as bruteforce_scan_router
-from app.scanners.sqlmap_scanner import run_sqlmap_scan, run_sqlmap_tables_dump
+from app.routers.wifi_scan import router as wifi_scan_router
+from app.routers.ip_scan import router as ip_scan_router
+from app.routers.msf_scan import router as msf_scan_router
+from app.scanners.sqlmap_scanner import run_sqlmap_scan, run_sqlmap_tables_dump, run_sqlmap_query, run_sqlmap_export, run_sqlmap_modify, SqlmapProgressStore
 from app.security.scope_guard import all_targets_authorized
 from app.security.middleware import SecurityMiddleware
 
@@ -49,15 +52,50 @@ app.add_middleware(SecurityMiddleware)
 app.include_router(network_scan_router)
 app.include_router(vuln_scan_router)
 app.include_router(bruteforce_scan_router)
+app.include_router(wifi_scan_router)
+app.include_router(ip_scan_router)
+app.include_router(msf_scan_router)
 
 
 async def log_action(log: AuditLog) -> None:
-    await get_database().audit_logs.insert_one(log.model_dump(mode="json"))
+    """Enregistre une action d'audit. Ignore silencieusement si MongoDB est indisponible."""
+    try:
+        await get_database().audit_logs.insert_one(log.model_dump(mode="json"))
+    except (RuntimeError, Exception):
+        pass  # MongoDB peut ne pas être disponible (tests, démarrage)
 
 
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/lab/status")
+async def lab_status() -> dict:
+    """Vérifie si le SQLi Lab est accessible."""
+    import aiohttp
+    lab_url = "http://sqli-lab-web:80/"
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session:
+            async with session.get(lab_url) as resp:
+                html = await resp.text()
+                return {
+                    "running": resp.status == 200,
+                    "status_code": resp.status,
+                    "url": lab_url,
+                    "type": "acme_store",
+                    "has_search": "search.php" in html,
+                    "error": None,
+                }
+    except Exception as e:
+        return {
+            "running": False,
+            "status_code": 0,
+            "url": lab_url,
+            "type": "acme_store",
+            "has_search": False,
+            "error": str(e),
+        }
 
 
 @app.get("/api/config/safety")
@@ -144,19 +182,6 @@ async def list_audit_logs() -> list[dict]:
 
 # --- SQLMap Injection Scan Endpoints ---
 
-class SqlmapProgressStore:
-    """Stockage simple en mémoire pour suivre la progression des scans sqlmap."""
-    _scans: dict = {}
-
-    @classmethod
-    def set(cls, scan_id: str, data: dict) -> None:
-        cls._scans[scan_id] = data
-
-    @classmethod
-    def get(cls, scan_id: str) -> dict | None:
-        return cls._scans.get(scan_id)
-
-
 @app.post("/api/sqlmap/scan", response_model=dict, status_code=status.HTTP_201_CREATED)
 async def sqlmap_scan(payload: SqlmapScanRequest) -> dict:
     """
@@ -194,14 +219,127 @@ async def get_sqlmap_scan(scan_id: str) -> dict:
 
 
 @app.post("/api/sqlmap/dump")
-async def sqlmap_dump(payload: SqlmapDumpRequest) -> dict:
+async def sqlmap_dump(payload: SqlmapDumpRequest):
     """
-    Simule l'extraction (--dump) du contenu d'une table via sqlmap.
+    Extrait le contenu d'une table via sqlmap (--dump).
+    Retourne du JSON par défaut, ou un tableau formaté en texte clair si `format: "text"`.
     """
     result = await run_sqlmap_tables_dump(
         scan_id=payload.scan_id,
         db_name=payload.database,
         table_name=payload.table,
+    )
+
+    if payload.format == "text":
+        # Formatage en tableau texte lisible
+        lines = []
+        sep = f"+{'-' * 78}+"
+        lines.append(sep)
+        lines.append(f"|  EXTRACTION TABLE : {payload.database}.{payload.table}")
+        lines.append(sep)
+
+        cols = result.get("columns", [])
+        rows = result.get("rows", [])
+
+        if cols:
+            header = " | ".join(f"{c:<20}" for c in cols)
+            lines.append(f"|  {header}")
+            lines.append(f"|  {'-' * len(header)}")
+
+        for row in rows:
+            formatted = " | ".join(f"{str(v):<20}" for v in row)
+            lines.append(f"|  {formatted}")
+
+        lines.append(sep)
+        lines.append(f"|  {len(rows)} enregistrement(s) trouvé(s)")
+        lines.append(sep)
+
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse("\n".join(lines), media_type="text/plain; charset=utf-8")
+
+    return result
+
+
+# --- SQLMap Query / Export / Modify Endpoints ---
+
+@app.post("/api/vulns/sqlmap/query", status_code=status.HTTP_200_OK)
+async def sqlmap_query(payload: SqlmapQueryRequest) -> dict:
+    """
+    Exécute une requête SQL personnalisée via sqlmap (--sql-query).
+    Supporte SELECT, INSERT, UPDATE, DELETE.
+    """
+    # Vérifier que le scan existe
+    scan = SqlmapProgressStore.get(payload.scan_id)
+    if not scan:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Scan not found")
+
+    await log_action(AuditLog(
+        action="sqlmap_query",
+        decision="allowed",
+        target=f"{payload.database}",
+        metadata={"query_type": payload.query.strip().upper().split()[0] if payload.query.strip() else "unknown"},
+    ))
+
+    result = await run_sqlmap_query(
+        scan_id=payload.scan_id,
+        database=payload.database,
+        query=payload.query,
+    )
+    return result
+
+
+@app.post("/api/vulns/sqlmap/export")
+async def sqlmap_export(payload: SqlmapExportRequest):
+    """
+    Exporte les données d'une table au format souhaité (csv, json, sql, text).
+    Retourne un fichier pour csv/sql/text, ou du JSON pour json.
+    """
+    scan = SqlmapProgressStore.get(payload.scan_id)
+    if not scan:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Scan not found")
+
+    await log_action(AuditLog(
+        action="sqlmap_export",
+        decision="allowed",
+        target=f"{payload.database}.{payload.table}",
+        metadata={"format": payload.format, "where": payload.where},
+    ))
+
+    return await run_sqlmap_export(
+        scan_id=payload.scan_id,
+        database=payload.database,
+        table=payload.table,
+        export_format=payload.format,
+        where=payload.where,
+    )
+
+
+@app.post("/api/vulns/sqlmap/modify", status_code=status.HTTP_200_OK)
+async def sqlmap_modify(payload: SqlmapModifyRequest) -> dict:
+    """
+    Modifie les données d'une table (INSERT/UPDATE/DELETE) via sqlmap.
+    """
+    scan = SqlmapProgressStore.get(payload.scan_id)
+    if not scan:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Scan not found")
+
+    await log_action(AuditLog(
+        action="sqlmap_modify",
+        decision="allowed",
+        target=f"{payload.database}.{payload.table}",
+        metadata={"action": payload.action, "where": payload.where},
+    ))
+
+    result = await run_sqlmap_modify(
+        scan_id=payload.scan_id,
+        database=payload.database,
+        table=payload.table,
+        action=payload.action,
+        data=payload.data,
+        where=payload.where,
     )
     return result
 
@@ -310,11 +448,11 @@ async def get_dashboard() -> dict:
             "campaign_create_blocked": 1,
         },
         "recent_campaigns": [
-            {"id": "c1", "name": "Scan réseau 192.168.1.0/24", "status": "completed", "targets": ["192.168.1.0/24"], "created_at": "2026-06-03T14:22:00Z"},
-            {"id": "c2", "name": "Audit SSH - serveur DMZ", "status": "completed", "targets": ["10.0.0.5"], "created_at": "2026-06-03T10:15:00Z"},
-            {"id": "c3", "name": "SQL Injection - app-web", "status": "completed", "targets": ["192.168.1.50"], "created_at": "2026-06-02T18:44:00Z"},
-            {"id": "c4", "name": "Scan ports critique PostgreSQL", "status": "completed", "targets": ["172.16.0.10"], "created_at": "2026-06-02T09:30:00Z"},
-            {"id": "c5", "name": "Bruteforce FTP - serveur fichiers", "status": "failed", "targets": ["192.168.1.80"], "created_at": "2026-06-01T16:20:00Z"},
+            {"id": "c1", "name": "Scan réseau 192.168.1.0/24", "status": "completed", "targets": ["192.168.1.0/24"], "created_at": "2026-06-03T14:22:00Z", "mitre_techniques": [{"id": "T1046", "name": "Network Service Scanning", "tactic": "Reconnaissance"}, {"id": "T1595", "name": "Active Scanning", "tactic": "Reconnaissance"}]},
+            {"id": "c2", "name": "Audit SSH - serveur DMZ", "status": "completed", "targets": ["10.0.0.5"], "created_at": "2026-06-03T10:15:00Z", "mitre_techniques": [{"id": "T1110.001", "name": "Password Guessing", "tactic": "Credential Access"}, {"id": "T1021.004", "name": "Remote Services: SSH", "tactic": "Lateral Movement"}]},
+            {"id": "c3", "name": "SQL Injection - app-web", "status": "completed", "targets": ["192.168.1.50"], "created_at": "2026-06-02T18:44:00Z", "mitre_techniques": [{"id": "T1190", "name": "Exploit Public-Facing Application", "tactic": "Initial Access"}, {"id": "T1056.001", "name": "Input Capture", "tactic": "Credential Access"}]},
+            {"id": "c4", "name": "Scan ports critique PostgreSQL", "status": "completed", "targets": ["172.16.0.10"], "created_at": "2026-06-02T09:30:00Z", "mitre_techniques": [{"id": "T1046", "name": "Network Service Scanning", "tactic": "Reconnaissance"}]},
+            {"id": "c5", "name": "Bruteforce FTP - serveur fichiers", "status": "failed", "targets": ["192.168.1.80"], "created_at": "2026-06-01T16:20:00Z", "mitre_techniques": [{"id": "T1110.001", "name": "Password Guessing", "tactic": "Credential Access"}]},
         ],
         "recent_logs": [
             {"action": "campaign_create", "decision": "allowed", "target": "192.168.1.0/24", "timestamp": "2026-06-03T14:22:01Z"},

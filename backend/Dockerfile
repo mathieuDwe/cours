@@ -5,7 +5,7 @@ FROM python:3.12-slim AS builder
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl nmap \
+    && apt-get install -y --no-install-recommends curl nmap whois dnsutils \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
@@ -16,7 +16,7 @@ FROM python:3.12-slim AS runtime
 
 RUN groupadd -r appuser && useradd -r -g appuser -d /app -s /sbin/nologin appuser \
     && apt-get update \
-    && apt-get install -y --no-install-recommends curl nmap \
+    && apt-get install -y --no-install-recommends curl nmap whois dnsutils \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
