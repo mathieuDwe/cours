@@ -96,22 +96,28 @@ class TestGetScansFromDb:
     @pytest.mark.unit
     @pytest.mark.asyncio
     async def test_get_success(self, mocker):
-        """Si MongoDB est disponible, retourner les scans."""
-        fake_cursor = mocker.AsyncMock()
-        fake_cursor.sort.return_value = fake_cursor
-        fake_cursor.limit.return_value = fake_cursor
-        fake_cursor.__aiter__.return_value = iter([
-            {"scan_id": "s1", "target": "10.0.0.1"},
-            {"scan_id": "s2", "target": "10.0.0.2"},
-        ])
-        fake_collection = mocker.AsyncMock()
-        fake_collection.find.return_value = fake_cursor
-        fake_db = mocker.AsyncMock()
+        """Si MongoDB est disponible, retourner les scanners."""
+        from unittest.mock import MagicMock
+
+        async def _async_cursor():
+            yield {"scan_id": "s1", "target": "10.0.0.1"}
+            yield {"scan_id": "s2", "target": "10.0.0.2"}
+
+        class FakeCursor:
+            def sort(self, *a, **kw):
+                return self
+            def limit(self, *a, **kw):
+                return self
+            def __aiter__(self):
+                return _async_cursor()
+
+        fc = FakeCursor()
+        # Utiliser MagicMock (pas AsyncMock) pour que find() retourne
+        # directement le FakeCursor (non enveloppé dans une coroutine)
+        fake_collection = MagicMock()
+        fake_collection.find.return_value = fc
+        fake_db = MagicMock()
         fake_db.network_scans = fake_collection
         mocker.patch("app.scanners.scan_manager.get_database", return_value=fake_db)
-        # Recharger le module pour que le patch prenne effet
-        import importlib
-        import app.scanners.scan_manager as sm
-        importlib.reload(sm)
-        result = await sm.get_scans_from_db()
+        result = await get_scans_from_db()
         assert len(result) == 2

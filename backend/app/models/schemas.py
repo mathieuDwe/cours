@@ -271,6 +271,12 @@ class MsfScanResponse(BaseModel):
 
 # --- IP Reconnaissance Models ---
 
+class MsfPostRequest(BaseModel):
+    target: str = Field(min_length=1, max_length=256)
+    post_module: str = Field(description="Module post-exploitation complet (ex: post/multi/gather/ssh_creds)")
+    session_id: str | None = Field(default=None, description="Session ID existante. Laissez vide pour utiliser la première session disponible")
+
+
 class IpReconRequest(BaseModel):
     target: str = Field(min_length=7, max_length=256, description="IP, domaine ou range CIDR à analyser")
     timeout: int = Field(default=30, ge=5, le=120, description="Timeout en secondes")

@@ -68,9 +68,9 @@ class TestSimulateExploitResult:
     @pytest.mark.unit
     def test_simulate_exploit_returns_structure(self, mocker):
         """La simulation d'exploit doit retourner une structure valide."""
-        # random.random est appelé 2 fois dans _simulate_exploit_result:
-        # 1 pour success_rate, 1 pour success
-        mocker.patch("random.random", side_effect=[0.9, 0.1])  # success_rate=0.9, success=True
+        # random.uniform fixé à 0.5 → success_rate=0.5
+        # random.random retourne 0.1 (< 0.5) → success=True
+        mocker.patch("random.random", return_value=0.1)
         mocker.patch("random.uniform", return_value=0.5)
         module = get_msf_module_by_name("exploit/multi/http/struts2_content_type_ognl")
         result, modules_used = _simulate_exploit_result(
@@ -161,8 +161,9 @@ class TestSimulateMsfFunctions:
     @pytest.mark.asyncio
     async def test_simulate_msf_scan_exploit(self, mocker):
         """_simulate_msf_scan avec type exploit doit retourner un résultat complet."""
-        # random.random appelé: 1 dans success_rate, 1 dans success check
-        mocker.patch("random.random", side_effect=[0.9, 0.1])
+        # random.uniform fixé à 0.5 (appelé 2×: sleep + success_rate)
+        # random.random retourne 0.1 (< 0.5) → success=True
+        mocker.patch("random.random", return_value=0.1)
         mocker.patch("random.uniform", return_value=0.5)
         mocker.patch("asyncio.sleep", return_value=None)
         result = await _simulate_msf_scan(

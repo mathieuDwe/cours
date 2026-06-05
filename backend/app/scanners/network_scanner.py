@@ -114,88 +114,110 @@ async def run_nmap_scan(
     scan_id = str(uuid4())
     started_at = datetime.now(timezone.utc).isoformat()
 
-    # Construction de la commande nmap
-    cmd = ["nmap", "-oX", "-"]  # Sortie XML sur stdout
+    # Construction de la commande nmap de base
+    base_cmd = ["nmap", "-oX", "-"]  # Sortie XML sur stdout
 
     if ports:
-        cmd.extend(["-p", ports])
+        base_cmd.extend(["-p", ports])
     else:
-        cmd.extend(["-p", "22,80,443,8080,3306,5432,3389,445,139,21,25,53,110,143,993,995,8443,5900,6379,27017,5000,9090,3000,8000,9200,5601,389,636,88,464,161,162"])
-    
+        base_cmd.extend(["-p", "22,80,443,8080,3306,5432,3389,445,139,21,25,53,110,143,993,995,8443,5900,6379,27017,5000,9090,3000,8000,9200,5601,389,636,88,464,161,162"])
+
     if arguments:
-        cmd.extend(arguments.split())
+        base_cmd.extend(arguments.split())
     else:
         # Scan rapide : SYN scan, détection OS, version, hostname
-        cmd.extend(["-sS", "-sV", "--osscan-guess", "--traceroute", "-T4", "--max-retries", "2", "--min-rate", "100"])
+        base_cmd.extend(["-sS", "-sV", "--osscan-guess", "--traceroute", "-T4", "--max-retries", "2", "--min-rate", "100"])
 
-    cmd.append(target)
+    base_cmd.append(target)
 
-    try:
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
+    def _has_syn_scan(cmd_list: list[str]) -> bool:
+        """Vérifie si -sS (SYN scan) est dans la commande."""
+        return "-sS" in cmd_list
 
-        stdout_bytes, stderr_bytes = await asyncio.wait_for(
-            process.communicate(), timeout=timeout
-        )
+    def _replace_syn_with_connect(cmd_list: list[str]) -> list[str]:
+        """Remplace -sS par -sT (TCP connect scan) dans la commande."""
+        return ["-sT" if arg == "-sS" else arg for arg in cmd_list]
 
-        completed_at = datetime.now(timezone.utc).isoformat()
-        duration = (datetime.fromisoformat(completed_at) - datetime.fromisoformat(started_at)).total_seconds()
+    async def _run_nmap(cmd: list[str], retry_as_connect: bool = True) -> dict[str, Any]:
+        """Exécute nmap et retourne les résultats. Si le scan SYN échoue
+        par manque de privilèges, retente automatiquement en -sT."""
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
 
-        stdout = stdout_bytes.decode("utf-8", errors="replace")
-        stderr = stderr_bytes.decode("utf-8", errors="replace")
+            stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                process.communicate(), timeout=timeout
+            )
 
-        if process.returncode != 0:
+            completed_at = datetime.now(timezone.utc).isoformat()
+            duration = (datetime.fromisoformat(completed_at) - datetime.fromisoformat(started_at)).total_seconds()
+
+            stdout = stdout_bytes.decode("utf-8", errors="replace")
+            stderr = stderr_bytes.decode("utf-8", errors="replace")
+
+            if process.returncode != 0:
+                # Si -sS a échoué à cause d'un manque de privilèges, retenter en -sT
+                if retry_as_connect and _has_syn_scan(cmd):
+                    lower_err = stderr.lower()
+                    if any(kw in lower_err for kw in ("root privileges", "raw socket", "cap_net_raw", "privileges", "permission denied")):
+                        logger = __import__("logging").getLogger(__name__)
+                        logger.warning("SYN scan (-sS) nécessite CAP_NET_RAW — fallback vers TCP connect scan (-sT)")
+                        connect_cmd = _replace_syn_with_connect(cmd)
+                        return await _run_nmap(connect_cmd, retry_as_connect=False)
+
+                return {
+                    "scan_id": scan_id,
+                    "target": target,
+                    "status": "error",
+                    "error": stderr,
+                    "started_at": started_at,
+                    "completed_at": completed_at,
+                    "duration_seconds": duration,
+                    "hosts": [],
+                    "total_hosts": 0,
+                    "total_open_ports": 0,
+                }
+
+            parsed = _parse_nmap_xml(stdout)
+            parsed["scan_id"] = scan_id
+            parsed["target"] = target
+            parsed["status"] = "completed"
+            parsed["started_at"] = started_at
+            parsed["completed_at"] = completed_at
+            parsed["duration_seconds"] = duration
+            if stderr:
+                parsed["warning"] = stderr
+
+            return parsed
+
+        except asyncio.TimeoutError:
+            return {
+                "scan_id": scan_id,
+                "target": target,
+                "status": "timeout",
+                "error": f"Scan timed out after {timeout}s",
+                "started_at": started_at,
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+                "duration_seconds": timeout,
+                "hosts": [],
+                "total_hosts": 0,
+                "total_open_ports": 0,
+            }
+        except Exception as exc:
             return {
                 "scan_id": scan_id,
                 "target": target,
                 "status": "error",
-                "error": stderr,
+                "error": str(exc),
                 "started_at": started_at,
-                "completed_at": completed_at,
-                "duration_seconds": duration,
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+                "duration_seconds": 0,
                 "hosts": [],
                 "total_hosts": 0,
                 "total_open_ports": 0,
             }
 
-        parsed = _parse_nmap_xml(stdout)
-        parsed["scan_id"] = scan_id
-        parsed["target"] = target
-        parsed["status"] = "completed"
-        parsed["started_at"] = started_at
-        parsed["completed_at"] = completed_at
-        parsed["duration_seconds"] = duration
-        if stderr:
-            parsed["warning"] = stderr
-
-        return parsed
-
-    except asyncio.TimeoutError:
-        return {
-            "scan_id": scan_id,
-            "target": target,
-            "status": "timeout",
-            "error": f"Scan timed out after {timeout}s",
-            "started_at": started_at,
-            "completed_at": datetime.now(timezone.utc).isoformat(),
-            "duration_seconds": timeout,
-            "hosts": [],
-            "total_hosts": 0,
-            "total_open_ports": 0,
-        }
-    except Exception as exc:
-        return {
-            "scan_id": scan_id,
-            "target": target,
-            "status": "error",
-            "error": str(exc),
-            "started_at": started_at,
-            "completed_at": datetime.now(timezone.utc).isoformat(),
-            "duration_seconds": 0,
-            "hosts": [],
-            "total_hosts": 0,
-            "total_open_ports": 0,
-        }
+    return await _run_nmap(base_cmd)

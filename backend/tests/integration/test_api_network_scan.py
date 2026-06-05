@@ -62,19 +62,18 @@ class TestNetworkScanApi:
 
     @pytest.mark.integration
     def test_network_scan_history_list(self, client):
-        """GET /api/scan/history/list doit retourner une liste."""
+        """GET /api/scan/history/list doit retourner une liste après un scan."""
         client.post(
             "/api/scan/network",
             json={"target": "127.0.0.1", "timeout": 10},
         )
-        assert response.status_code == 201
-        data = response.json()
-        assert "scan_id" in data
-        assert data["status"] in ("completed", "error", "timeout")
+        response = client.get("/api/scan/history/list")
+        assert response.status_code == 200
+        assert isinstance(response.json(), list)
 
     @pytest.mark.integration
-    def test_network_scan_and_retrieve(self, client):
-        """POST puis GET /api/scan/{scan_id} doit retourner le même scan."""
+    def test_network_scan_and_retrieve_alt(self, client):
+        """POST puis GET /api/scan/{scan_id} doit retourner le même scan (variante)."""
         create_resp = client.post(
             "/api/scan/network",
             json={"target": "127.0.0.1", "timeout": 10},
@@ -93,8 +92,8 @@ class TestNetworkScanApi:
         assert response.json()["detail"] == "Scan not found"
 
     @pytest.mark.integration
-    def test_network_scan_hosts(self, client):
-        """GET /api/scan/{scan_id}/hosts doit retourner une liste."""
+    def test_network_scan_hosts_alt(self, client):
+        """GET /api/scan/{scan_id}/hosts doit retourner une liste (variante)."""
         create_resp = client.post(
             "/api/scan/network",
             json={"target": "127.0.0.1", "timeout": 10},
@@ -112,8 +111,8 @@ class TestNetworkScanApi:
         assert response.status_code == 404
 
     @pytest.mark.integration
-    def test_network_scan_host_detail(self, client):
-        """GET /api/scan/{scan_id}/hosts/{host_ip} doit retourner un hôte."""
+    def test_network_scan_host_detail_alt(self, client):
+        """GET /api/scan/{scan_id}/hosts/{host_ip} doit retourner un hôte (variante)."""
         create_resp = client.post(
             "/api/scan/network",
             json={"target": "127.0.0.1", "timeout": 10},
@@ -125,8 +124,8 @@ class TestNetworkScanApi:
         assert resp.status_code in (200, 404)
 
     @pytest.mark.integration
-    def test_network_scan_history_list(self, client):
-        """GET /api/scan/history/list doit retourner une liste."""
+    def test_network_scan_history_list_alt(self, client):
+        """GET /api/scan/history/list doit retourner une liste (variante)."""
         client.post(
             "/api/scan/network",
             json={"target": "127.0.0.1", "timeout": 10},

@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import {
   Play, Terminal, FileText, AlertTriangle, ShieldAlert,
   CheckCircle2, Server, Target, Search, Key, Droplets,
-  Bot, Skull, Zap, Radio, Activity,
+  Bot, Skull, Zap, Radio, Activity, Bug,
 } from 'lucide-react';
 import { apiUrl, parsePortsInput, parseTargets } from '../shared.js';
 

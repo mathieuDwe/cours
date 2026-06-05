@@ -83,7 +83,7 @@ def _mock_scanners(monkeypatch):
         }
 
     async def mock_bruteforce(*args, **kwargs):
-        return {
+        result = {
             "scan_id": "mock-bf-id",
             "host": kwargs.get("host", args[0] if args else "unknown"),
             "service": kwargs.get("service", "SSH"),
@@ -99,6 +99,10 @@ def _mock_scanners(monkeypatch):
             "logs": ["Mock scan completed"],
             "error": None,
         }
+        # Stocker dans ScanStore comme le fait la vraie fonction
+        from app.scanners.scan_manager import ScanStore
+        ScanStore.set(result["scan_id"], result)
+        return result
 
     monkeypatch.setattr("app.routers.network_scan.run_nmap_scan", mock_nmap_scan)
     monkeypatch.setattr("app.routers.msf_scan.run_msf_scan", mock_msf_scan)

@@ -65,6 +65,27 @@ def _check_sqlmap_available() -> bool:
     return shutil.which("sqlmap") is not None
 
 
+def _cleanup_old_sqlmap_dirs(max_age_seconds: int = 3600) -> None:
+    """
+    Supprime les répertoires de scan sqlmap dans /tmp/sqlmap/ plus vieux que max_age_seconds.
+    Évite l'accumulation de données temporaires.
+    """
+    base_dir = "/tmp/sqlmap"
+    if not os.path.isdir(base_dir):
+        return
+    now = datetime.now(timezone.utc).timestamp()
+    for entry_name in os.listdir(base_dir):
+        entry_path = os.path.join(base_dir, entry_name)
+        if os.path.isdir(entry_path):
+            try:
+                mtime = os.path.getmtime(entry_path)
+                if now - mtime > max_age_seconds:
+                    shutil.rmtree(entry_path, ignore_errors=True)
+                    logger.debug("Nettoyage de l'ancien répertoire sqlmap : %s", entry_path)
+            except (OSError, PermissionError):
+                logger.warning("Impossible de nettoyer %s", entry_path)
+
+
 def _resolve_technique_enum(technique: str | SqlInjectionTechnique | None) -> SqlInjectionTechnique | None:
     """Convertit une technique (string ou enum) en SqlInjectionTechnique."""
     if technique is None:
@@ -286,6 +307,9 @@ async def run_real_sqlmap_scan(
     scan_id = str(uuid4())
     start_time = datetime.now(timezone.utc)
 
+    # Nettoyage des répertoires temporaires de plus de 1 heure
+    _cleanup_old_sqlmap_dirs()
+
     output_dir = f"/tmp/sqlmap/{scan_id}"
     os.makedirs(output_dir, exist_ok=True)
 
@@ -377,45 +401,51 @@ async def run_real_sqlmap_scan(
     except Exception as e:
         raise RuntimeError(f"sqlmap subprocess error: {e}") from e
 
-    completed_at = datetime.now(timezone.utc)
-    duration = (completed_at - start_time).total_seconds()
+    try:
+        completed_at = datetime.now(timezone.utc)
+        duration = (completed_at - start_time).total_seconds()
 
-    full_output = "\n".join(stdout_lines)
-    total_requests_est = len(stdout_lines)
+        full_output = "\n".join(stdout_lines)
+        total_requests_est = len(stdout_lines)
 
-    # Analyser la sortie pour trouver les vulnérabilités
-    vulnerabilities = _parse_sqlmap_output(full_output)
-    db_info = _parse_db_info(full_output, url)
+        # Analyser la sortie pour trouver les vulnérabilités
+        vulnerabilities = _parse_sqlmap_output(full_output)
+        db_info = _parse_db_info(full_output, url)
 
-    # Ajouter le statut completed même si timed_out (on retourne ce qu'on a)
-    status = "completed" if not timed_out else "completed"
-    if timed_out:
-        logger.warning("Résultat partiel retourné pour sqlmap (scan_id=%s) après timeout", scan_id)
+        # Ajouter le statut completed même si timed_out (on retourne ce qu'on a)
+        status = "completed" if not timed_out else "completed"
+        if timed_out:
+            logger.warning("Résultat partiel retourné pour sqlmap (scan_id=%s) après timeout", scan_id)
 
-    return {
-        "scan_id": scan_id,
-        "url": url,
-        "technique": technique_enum.value if technique_enum else (technique if isinstance(technique, str) else "all"),
-        "risk": risk,
-        "level": level,
-        "data": data,
-        "cookie": cookie,
-        "started_at": start_time.isoformat(),
-        "completed_at": completed_at.isoformat(),
-        "status": status,
-        "total_requests": total_requests_est,
-        "duration_seconds": round(duration, 2),
-        "is_vulnerable": len(vulnerabilities) > 0,
-        "vulnerabilities": vulnerabilities,
-        "db_info": db_info,
-        "progress_logs": progress_logs,
-        "mitre_mapping": [
-            {"tactic": "Initial Access", "technique": "T1190 - Exploit Public-Facing Application"},
-            {"tactic": "Execution", "technique": "T1193 - Exploitation for Client Execution"},
-            {"tactic": "Credential Access", "technique": "T1056.001 - Input Capture: Web Portal Capture"},
-            {"tactic": "Exfiltration", "technique": "T1048 - Exfiltration Over Alternative Protocol"},
-        ],
-    }
+        return {
+            "scan_id": scan_id,
+            "url": url,
+            "technique": technique_enum.value if technique_enum else (technique if isinstance(technique, str) else "all"),
+            "risk": risk,
+            "level": level,
+            "data": data,
+            "cookie": cookie,
+            "started_at": start_time.isoformat(),
+            "completed_at": completed_at.isoformat(),
+            "status": status,
+            "total_requests": total_requests_est,
+            "duration_seconds": round(duration, 2),
+            "is_vulnerable": len(vulnerabilities) > 0,
+            "vulnerabilities": vulnerabilities,
+            "db_info": db_info,
+            "progress_logs": progress_logs,
+            "mitre_mapping": [
+                {"tactic": "Initial Access", "technique": "T1190 - Exploit Public-Facing Application"},
+                {"tactic": "Execution", "technique": "T1193 - Exploitation for Client Execution"},
+                {"tactic": "Credential Access", "technique": "T1056.001 - Input Capture: Web Portal Capture"},
+                {"tactic": "Exfiltration", "technique": "T1048 - Exfiltration Over Alternative Protocol"},
+            ],
+        }
+    finally:
+        # Nettoyage du répertoire temporaire de scan
+        if os.path.isdir(output_dir):
+            shutil.rmtree(output_dir, ignore_errors=True)
+            logger.debug("Répertoire temporaire sqlmap nettoyé : %s", output_dir)
 
 
 async def _simulate_sqlmap_scan(

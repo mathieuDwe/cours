@@ -159,7 +159,7 @@ async def start_campaign(campaign_id: str) -> dict:
     campaign = await db.campaigns.find_one({"id": campaign_id}, {"_id": 0})
     if campaign is None:
         raise HTTPException(status_code=404, detail="Campaign not found")
-    if campaign["phases_enabled"].get("auth_validation") and not get_settings().enable_phase2_auth_tests:
+    if campaign.get("phases_enabled", {}).get("auth_validation") and not get_settings().enable_phase2_auth_tests:
         await log_action(AuditLog(action="campaign_start", decision="blocked", reason="Phase 2 disabled", campaign_id=campaign_id))
         raise HTTPException(status_code=403, detail="Phase 2 authentication validation is disabled")
 

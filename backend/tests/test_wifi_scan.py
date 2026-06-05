@@ -2,8 +2,6 @@
 Tests for the Wi-Fi / Filaire reconnaissance endpoints.
 """
 
-import pytest
-
 
 def test_wifi_scan_returns_201(client):
     """POST /api/wifi/scan doit retourner 201 avec des résultats."""

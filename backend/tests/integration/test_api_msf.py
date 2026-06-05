@@ -80,8 +80,8 @@ class TestMsfApi:
         response = client.get("/api/msf/modules")
         assert response.status_code == 200
         data = response.json()
-        assert "total_modules" in data
-        assert data["total_modules"] > 0
+        assert "total" in data
+        assert data["total"] > 0
         assert "modules" in data
         assert "exploit" in data["modules"]
 

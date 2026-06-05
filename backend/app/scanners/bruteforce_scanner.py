@@ -32,7 +32,7 @@ async def _try_ssh_bruteforce(
     def _attempt() -> dict[str, Any]:
         import paramiko
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.set_missing_host_key_policy(paramiko.RejectPolicy())
         try:
             client.connect(
                 hostname=host,

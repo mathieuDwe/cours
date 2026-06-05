@@ -79,6 +79,8 @@ services:
           memory: "512M"
     cap_drop:
       - ALL
+    cap_add:
+      - NET_RAW          # requis pour nmap SYN scan (-sS)
     security_opt:
       - no-new-privileges:true
 
@@ -88,6 +90,9 @@ services:
       dockerfile: Dockerfile
     container_name: network_lab_frontend
     environment:
+      # VITE_API_URL : URL du backend accessible depuis le NAVIGATEUR.
+      # En local : http://localhost:<BACKEND_PORT> (le navigateur résout localhost).
+      # En production : remplacer par le nom de domaine/IP public du backend.
       VITE_API_URL: http://localhost:${BACKEND_PORT:-8000}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
@@ -95,7 +100,7 @@ services:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://0.0.0.0:3000"]
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000"]   # 0.0.0.0 n'est pas une adresse de connexion
       interval: 10s
       timeout: 5s
       retries: 5
@@ -122,7 +127,7 @@ services:
     environment:
       MSF_GRPC_PASSWORD: ${MSF_GRPC_PASSWORD:-msf_password}
     ports:
-      - "${MSF_PORT:-55552}:55552"
+      - "${MSF_PORT:-55553}:55553"   # msfrpcd écoute sur 55553 par défaut
     command: >
       sh -c "echo '=== Metasploit RPC Daemon (port 55553, SSL) ===' &&
              msfrpcd -P ${MSF_GRPC_PASSWORD:-msf_password} -f -a 0.0.0.0"

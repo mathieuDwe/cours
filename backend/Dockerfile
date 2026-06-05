@@ -26,6 +26,7 @@ COPY --from=builder /usr/local/bin /usr/local/bin
 
 COPY --chown=appuser:appuser app ./app
 COPY --chown=appuser:appuser tests ./tests
+COPY --chown=appuser:appuser pytest.ini ./pytest.ini
 
 EXPOSE 8000
 

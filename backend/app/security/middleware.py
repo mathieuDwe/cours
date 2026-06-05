@@ -4,9 +4,8 @@ Middleware de sécurité : rate limiting, security headers, logging.
 
 import time
 from collections import defaultdict
-from datetime import datetime, timezone
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
@@ -14,12 +13,36 @@ from starlette.types import ASGIApp
 class RateLimiter:
     """Sliding window rate limiter par IP et par route."""
 
-    def __init__(self, max_requests: int = 60, window_seconds: int = 60):
+    def __init__(self, max_requests: int = 60, window_seconds: int = 60, max_buckets: int = 10000):
         self.max_requests = max_requests
         self.window_seconds = window_seconds
+        self.max_buckets = max_buckets
         self._buckets: dict[str, list[float]] = defaultdict(list)
+        self._last_cleanup = time.time()
+
+    def _cleanup_expired(self) -> None:
+        """Supprime les buckets entiers dont tous les timestamps sont expirés."""
+        now = time.time()
+        # Only run cleanup once per window to limit overhead
+        if now - self._last_cleanup < self.window_seconds:
+            return
+        window_start = now - self.window_seconds
+        expired_keys = [
+            k for k, timestamps in self._buckets.items()
+            if not timestamps or timestamps[-1] < window_start
+        ]
+        for k in expired_keys:
+            del self._buckets[k]
+        self._last_cleanup = now
 
     def is_allowed(self, key: str) -> bool:
+        # Prevent unbounded dictionary growth
+        if len(self._buckets) >= self.max_buckets:
+            self._cleanup_expired()
+            # If still over limit after cleanup, reject
+            if len(self._buckets) >= self.max_buckets:
+                return False
+
         now = time.time()
         window_start = now - self.window_seconds
         timestamps = self._buckets[key]
@@ -85,7 +108,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
+            "script-src 'self' 'strict-dynamic'; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; "
             "connect-src 'self'; "

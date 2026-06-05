@@ -23,7 +23,7 @@ from pymetasploit3.msfrpc import MsfRpcClient
 MSF_HOST = os.environ.get("MSF_HOST", "metasploit")
 MSF_PORT = int(os.environ.get("MSF_PORT", "55553"))
 MSF_PASSWORD = os.environ.get("MSF_GRPC_PASSWORD", "msf_password")
-MSF_SSL = os.environ.get("MSF_GRPC_SSL", "true").lower() == "true"
+MSF_SSL = os.environ.get("MSF_GRPC_SSL", "false").lower() == "true"
 
 logger = logging.getLogger(__name__)
 

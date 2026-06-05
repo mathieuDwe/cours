@@ -75,9 +75,10 @@ class TestReverseDns:
     @pytest.mark.asyncio
     async def test_reverse_dns_failure(self, mocker):
         """Une résolution DNS inverse échouée doit retourner une chaîne vide."""
+        import socket
         mocker.patch(
             "socket.gethostbyaddr",
-            side_effect=OSError("Host not found"),
+            side_effect=socket.herror("Host not found"),
         )
         result = await _reverse_dns("10.0.0.1")
         assert result == ""
@@ -90,8 +91,8 @@ class TestGeolocateIp:
     @pytest.mark.asyncio
     async def test_geolocate_ip_returns_default_structure(self, mocker):
         """Même en cas d'échec, _geolocate_ip doit retourner la structure par défaut."""
-        # En mode test (pas de connexion API réelle), la fonction retourne
-        # la structure par défaut après exception
+        # Simuler une erreur de connexion à l'API de géolocalisation
+        mocker.patch("aiohttp.ClientSession.get", side_effect=Exception("Connection error"))
         result = await _geolocate_ip("8.8.8.8")
         assert result["ip"] == "8.8.8.8"
         assert result["country"] == ""

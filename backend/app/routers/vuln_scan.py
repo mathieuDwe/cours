@@ -65,6 +65,27 @@ async def get_cve_detail(cve_id: str) -> dict:
     return {"id": cve_id, "detail": "CVE non trouvé dans la base locale.", "source": "unknown"}
 
 
+@router.get("/mitre/tools")
+async def get_mitre_tools_mapping() -> dict:
+    """
+    Retourne le mapping MITRE ATT&CK pour tous les outils de l'application.
+    Chaque outil est associé à ses techniques MITRE avec description.
+    """
+    tools = list(TOOL_TO_MITRE.keys())
+    mapping = []
+    for tool_name in tools:
+        techniques = get_mitre_for_tool(tool_name)
+        mapping.append({
+            "tool": tool_name,
+            "techniques": techniques,
+        })
+    return {
+        "total_tools": len(tools),
+        "tools": tools,
+        "mapping": mapping,
+    }
+
+
 @router.get("/mitre/{technique_id}")
 async def get_mitre_technique(technique_id: str) -> dict:
     """
@@ -147,25 +168,4 @@ async def enrich_scan_results(payload: EnrichScanRequest) -> dict:
         "total_vulnerabilities": sum(
             1 for h in enriched_hosts for p in h.get("ports", []) if p.get("cves")
         ),
-    }
-
-
-@router.get("/mitre/tools")
-async def get_mitre_tools_mapping() -> dict:
-    """
-    Retourne le mapping MITRE ATT&CK pour tous les outils de l'application.
-    Chaque outil est associé à ses techniques MITRE avec description.
-    """
-    tools = list(TOOL_TO_MITRE.keys())
-    mapping = []
-    for tool_name in tools:
-        techniques = get_mitre_for_tool(tool_name)
-        mapping.append({
-            "tool": tool_name,
-            "techniques": techniques,
-        })
-    return {
-        "total_tools": len(tools),
-        "tools": tools,
-        "mapping": mapping,
     }

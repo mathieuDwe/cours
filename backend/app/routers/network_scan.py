@@ -4,9 +4,11 @@ Routeur pour les scans réseau (nmap).
 
 from fastapi import APIRouter, HTTPException, status
 
+from app.core.config import get_settings
 from app.models.schemas import NetworkScanRequest
 from app.scanners.network_scanner import run_nmap_scan
 from app.scanners.scan_manager import ScanStore, save_scan_to_db
+from app.security.scope_guard import all_targets_authorized
 
 router = APIRouter(prefix="/api/scan", tags=["Network Scan"])
 
@@ -16,6 +18,13 @@ async def start_network_scan(payload: NetworkScanRequest) -> dict:
     """
     Lance un scan réseau réel avec nmap sur la cible spécifiée.
     """
+    settings = get_settings()
+    if not all_targets_authorized([payload.target], settings.authorized_networks):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Target {payload.target} is not in authorized networks",
+        )
+
     scan_result = await run_nmap_scan(
         target=payload.target,
         ports=payload.ports,
