@@ -45,7 +45,14 @@
             "cybersecurity-engineer": "allow",
             "software-engineer": "allow",
             "qa-tester": "allow",
-            "devops-engineer": "ask"
+            "devops-engineer": "ask",
+            "network-engineer": "allow",
+            "graphic-designer": "allow",
+            "security-hardening-agent": "allow",
+            "code-quality-agent": "allow",
+            "docker-security-agent": "allow",
+            "vulnerability-researcher": "allow",
+            "ui-designer": "allow"
         }
     },
     "agent": {
@@ -76,6 +83,62 @@
             "mode": "subagent",
             "description": "DevOps : orchestration via Docker Compose du backend FastAPI, de la base MongoDB et du frontend.",
             "prompt": "{file:.opencode/agents/devops-engineer.md}"
+        },
+        "network-engineer": {
+            "mode": "subagent",
+            "description": "Specialiste des scans reseau, integration de nmap et outils de decouverte reseau dans le backend Python/FastAPI.",
+            "prompt": "{file:.opencode/agents/network-engineer.md}",
+            "permission": {
+                "edit": "allow"
+            }
+        },
+        "graphic-designer": {
+            "mode": "subagent",
+            "description": "Expert UI/UX designer specialise dans la creation d'interfaces modernes avec le design system toolbox-perso.",
+            "prompt": "{file:.opencode/agents/graphic-designer.md}",
+            "permission": {
+                "edit": "allow"
+            }
+        },
+        "ui-designer": {
+            "mode": "subagent",
+            "description": "Architecte et developpeur frontend React, responsable de l'UI/UX, du decoupage en composants et de l'integration des exports.",
+            "prompt": "{file:.opencode/agents/ui-designer.md}",
+            "permission": {
+                "edit": "allow"
+            }
+        },
+        "security-hardening-agent": {
+            "mode": "subagent",
+            "description": "Expert en securisation applicative. Audite le code OWASP, securise les endpoints API, implemente les headers de securite, verifie les dependances et gere les secrets.",
+            "prompt": "{file:.opencode/agents/security-hardening-agent.md}",
+            "permission": {
+                "edit": "allow"
+            }
+        },
+        "code-quality-agent": {
+            "mode": "subagent",
+            "description": "Expert en qualite logicielle. Ameliore le typage, le linting (ruff), la couverture de tests (pytest --cov), refactorise le code complexe et applique les principes SOLID/clean code.",
+            "prompt": "{file:.opencode/agents/code-quality-agent.md}",
+            "permission": {
+                "edit": "allow"
+            }
+        },
+        "docker-security-agent": {
+            "mode": "subagent",
+            "description": "Expert en securisation des conteneurs. Hardene les Dockerfiles (non-root, multi-stage), configure les reseaux isoles, ajoute les resource limits, scanne les images avec Trivy, et gere les secrets Docker.",
+            "prompt": "{file:.opencode/agents/docker-security-agent.md}",
+            "permission": {
+                "edit": "allow"
+            }
+        },
+        "vulnerability-researcher": {
+            "mode": "subagent",
+            "description": "Specialiste en cybersecurite, integration des bases de vulnerabilites CVE et du mapping MITRE ATT&CK.",
+            "prompt": "{file:.opencode/agents/vulnerability-researcher.md}",
+            "permission": {
+                "edit": "allow"
+            }
         }
     }
 }
