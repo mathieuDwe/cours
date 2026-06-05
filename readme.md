@@ -12,7 +12,7 @@ Application de découverte et d'analyse réseau pour un cadre de laboratoire ou 
 ## Démarrage Docker
 
 ```bash
-
+docker-compose build
 docker-compose up -d
 ```
 
