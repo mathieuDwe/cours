@@ -15,6 +15,7 @@ from app.routers.bruteforce_scan import router as bruteforce_scan_router
 from app.routers.wifi_scan import router as wifi_scan_router
 from app.routers.ip_scan import router as ip_scan_router
 from app.routers.msf_scan import router as msf_scan_router
+from app.routers.auth import router as auth_router, init_default_admin
 from app.scanners.sqlmap_scanner import run_sqlmap_scan, run_sqlmap_tables_dump, run_sqlmap_query, run_sqlmap_export, run_sqlmap_modify, SqlmapProgressStore
 from app.security.scope_guard import all_targets_authorized
 from app.security.middleware import SecurityMiddleware
@@ -24,6 +25,7 @@ from app.security.middleware import SecurityMiddleware
 async def lifespan(app: FastAPI):
     if not getattr(app.state, "skip_mongo", False):
         await connect_mongo()
+        await init_default_admin()
     yield
     if not getattr(app.state, "skip_mongo", False):
         await close_mongo()
@@ -55,6 +57,7 @@ app.include_router(bruteforce_scan_router)
 app.include_router(wifi_scan_router)
 app.include_router(ip_scan_router)
 app.include_router(msf_scan_router)
+app.include_router(auth_router)
 
 
 async def log_action(log: AuditLog) -> None:

@@ -1,0 +1,25 @@
+# Git & CI
+.git/
+.gitignore
+.github/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Build output (rebuilt dans le conteneur)
+dist/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Tests
+tests/
+vitest.config.js
+.coverage

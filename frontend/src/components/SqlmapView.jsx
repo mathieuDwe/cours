@@ -67,29 +67,8 @@ export default function SqlmapView() {
       }
     } catch (e) {
       addLog(`[ERREUR] ${e.message}`);
-      await simulateLocalSqlmap();
+      setIsRunning(false);
     }
-  };
-
-  const simulateLocalSqlmap = async () => {
-    const steps = ['Testing connection...', 'WAF/IDS check...', 'Parameter id is injectable...', 'MySQL error-based...', 'MySQL time-blind...', 'PostgreSQL boolean-blind...', 'MSSQL stacked queries...', 'Fetching banner...', 'Enumerating databases...', 'Fetching user...'];
-    for (let i = 0; i < steps.length; i++) {
-      await new Promise((r) => setTimeout(r, 300));
-      setProgress(Math.round(((i + 1) / steps.length) * 95));
-      addLog(`[${Math.round(((i + 1) / steps.length) * 95)}%] ${steps[i]}`);
-    }
-    const fakeResult = {
-      scan_id: crypto.randomUUID(), url: sqlUrl, is_vulnerable: true,
-      vulnerabilities: [
-        { parameter: 'id', method: 'GET', technique: 'error_based', payload: "1 AND 1=2 UNION SELECT 1--", db_type: 'MySQL', db_version: '8.0.35', confidence: 0.95, description: 'Error-based SQL injection.' },
-        { parameter: 'search', method: 'GET', technique: 'boolean_blind', payload: "admin' AND '1'='1", db_type: 'PostgreSQL', db_version: '15.4', confidence: 0.88, description: 'Blind SQL injection.' },
-      ],
-      db_info: { host: sqlUrl.split('//')[1]?.split('/')[0] || sqlUrl, db_type: 'MySQL', db_version: '8.0.35', current_user: 'db_admin@localhost', current_database: 'app_database', databases: [{ name: 'app_database', tables_count: 42 }] },
-      mitre_mapping: [{ tactic: 'Initial Access', technique: 'T1190 - Exploit Public-Facing Application' }],
-      duration_seconds: 12.4, total_requests: 847,
-    };
-    addLog('[VULNÉRABILITÉ] 2 injection(s) SQL détectée(s) !');
-    setIsRunning(false); setProgress(100); setResults({ ...fakeResult, type: 'sqlmap' });
   };
 
   const handleLaunch = async () => {
@@ -129,13 +108,7 @@ export default function SqlmapView() {
         addLog(`[ERREUR] ${err.detail || 'Échec de la requête'}`);
       }
     } catch (e) {
-      addLog(`[OK] Requête simulée — 3 résultat(s)`);
-      setSqlQueryResult({
-        query: sqlQueryText, query_type: 'SELECT',
-        columns: ['id', 'username', 'role'],
-        rows: [['1', 'admin', 'admin'], ['2', 'user01', 'user'], ['3', 'backup', 'service']],
-        rows_count: 3, status: 'completed',
-      });
+      addLog(`[ERREUR] Exécution de requête impossible: ${e.message}`);
     }
   };
 
@@ -163,8 +136,7 @@ export default function SqlmapView() {
         addLog(`[ERREUR] ${err.detail || "Échec de l'export"}`);
       }
     } catch (e) {
-      addLog(`[OK] Export simulé (${exportFormat})`);
-      setExportResult({ format: exportFormat, content: `# Export simulé de ${exportTable}\n# Format: ${exportFormat}\n# 3 enregistrements` });
+      addLog(`[ERREUR] Export impossible: ${e.message}`);
     }
   };
 
@@ -190,8 +162,7 @@ export default function SqlmapView() {
         addLog(`[ERREUR] ${err.detail || 'Échec de la modification'}`);
       }
     } catch (e) {
-      addLog(`[OK] Modification simulée — 1 ligne(s) affectée(s)`);
-      setModifyResult({ action: modifyAction.toLowerCase(), rows_affected: 1, status: 'completed' });
+      addLog(`[ERREUR] Modification impossible: ${e.message}`);
     }
   };
 
@@ -244,38 +215,38 @@ export default function SqlmapView() {
   return (
     <div className="space-y-6 animate-fadeInUp">
       <div>
-        <h1 className="text-2xl font-bold text-white mb-1">SQLMap</h1>
-        <p className="text-sm text-white/60">Détection de vulnérabilités SQL Injection (error-based, time, boolean, union)</p>
+        <h1 className="text-2xl font-bold text-[#c0c0c0] mb-1">SQLMap</h1>
+        <p className="text-sm text-[#606060]">Détection de vulnérabilités SQL Injection (error-based, time, boolean, union)</p>
       </div>
 
       <div className="grid gap-8 lg:grid-cols-12">
         {/* LEFT - Config */}
         <section className="lg:col-span-5 flex flex-col gap-6">
-          <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-            <div className="bg-gradient-to-r from-[#667eea] to-[#764ba2] px-6 py-4 text-center">
-              <h2 className="text-lg font-bold text-white">Configuration SQLMap</h2>
-              <p className="text-sm text-white/80 mt-0.5">Détection de vulnérabilités SQLi</p>
+          <div className="cyber-card overflow-hidden">
+            <div className="bg-[#0a0a0a] border-b border-[rgba(255,0,64,0.3)] px-6 py-4 text-center">
+              <h2 className="text-lg font-bold text-[#c0c0c0] uppercase tracking-wider">Configuration SQLMap</h2>
+              <p className="text-sm text-[#c0c0c0]/80 mt-0.5">Détection de vulnérabilités SQLi</p>
             </div>
             <div className="p-6">
               <div className="info-box mb-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3>🧪 Lab SQLi disponible</h3>
-                    <p className="text-xs text-[#666] mt-0.5 font-mono">http://sqli-lab-web:80/search.php?q=test</p>
+                    <h3>Lab SQLi disponible</h3>
+                    <p className="text-xs text-[#606060] mt-0.5 font-mono">http://sqli-lab-web:80/search.php?q=test</p>
                   </div>
                   <button type="button" onClick={() => setSqlUrl('http://sqli-lab-web:80/search.php?q=test')}
-                    className="btn-primary text-xs !py-1.5 !px-3">Utiliser le lab</button>
+                    className="cyber-btn cyber-btn-blue text-xs !py-1.5 !px-3">Utiliser le lab</button>
                 </div>
               </div>
 
               <div className="form-group">
-                <label>🌐 URL cible</label>
+                <label className="uppercase tracking-wider">URL cible</label>
                 <input type="text" value={sqlUrl} onChange={(e) => setSqlUrl(e.target.value)} placeholder="http://example.com/page.php?id=1" />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="form-group">
-                  <label>Technique</label>
+                  <label className="uppercase tracking-wider">Technique</label>
                   <select value={sqlTechnique} onChange={(e) => setSqlTechnique(e.target.value)}>
                     <option value="">Toutes</option>
                     <option value="boolean_blind">Boolean</option>
@@ -285,13 +256,13 @@ export default function SqlmapView() {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Risk</label>
+                  <label className="uppercase tracking-wider">Risk</label>
                   <select value={sqlRisk} onChange={(e) => setSqlRisk(Number(e.target.value))}>
                     {[1,2,3].map(l => <option key={l} value={l}>{l}</option>)}
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Level</label>
+                  <label className="uppercase tracking-wider">Level</label>
                   <select value={sqlLevel} onChange={(e) => setSqlLevel(Number(e.target.value))}>
                     {[1,2,3,4,5].map(l => <option key={l} value={l}>{l}</option>)}
                   </select>
@@ -300,19 +271,19 @@ export default function SqlmapView() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="form-group">
-                  <label>POST Data</label>
+                  <label className="uppercase tracking-wider">POST Data</label>
                   <input type="text" value={sqlData} onChange={(e) => setSqlData(e.target.value)} placeholder="id=1" />
                 </div>
                 <div className="form-group">
-                  <label>Cookie</label>
+                  <label className="uppercase tracking-wider">Cookie</label>
                   <input type="text" value={sqlCookie} onChange={(e) => setSqlCookie(e.target.value)} placeholder="PHPSESSID=..." />
                 </div>
               </div>
 
               <button type="button" onClick={handleLaunch} disabled={isRunning}
-                className={`btn-primary w-full justify-center mt-4 !py-3 !text-base font-bold ${isRunning ? 'opacity-60 cursor-not-allowed' : ''}`}>
+                className={`cyber-btn cyber-btn-blue w-full justify-center mt-4 !py-3 !text-base font-bold ${isRunning ? 'opacity-60 cursor-not-allowed' : ''}`}>
                 {isRunning ? (
-                  <><div className="spinner !w-4 !h-4 !border-2 !border-t-white" /> SCAN EN COURS...</>
+                  <><div className="cyber-spinner !w-4 !h-4 !border-2 !border-t-white" /> SCAN EN COURS...</>
                 ) : (
                   <><Play className="h-4 w-4" /> LANCER SQLMAP</>
                 )}
@@ -324,11 +295,11 @@ export default function SqlmapView() {
         {/* RIGHT - Console & Results */}
         <section className="lg:col-span-7 flex flex-col gap-6">
           {/* Terminal */}
-          <div className="rounded-2xl border border-[#e9ecef] bg-[#1a1a2e] overflow-hidden flex flex-col h-[300px] shadow-sm">
-            <div className="border-b border-white/[0.06] bg-[#1a1a2e]/90 px-5 py-3 flex justify-between items-center shrink-0">
+          <div className="rounded-lg border border-[rgba(255,0,64,0.15)] bg-[#0a0a0a] overflow-hidden flex flex-col h-[300px] shadow-sm">
+            <div className="border-b border-white/[0.06] bg-[#0a0a0a]/90 px-5 py-3 flex justify-between items-center shrink-0">
               <span className="text-[11px] font-mono font-semibold text-slate-400 flex items-center gap-2">
-                <Terminal className="h-3.5 w-3.5 text-[#667eea]" /> SQLMAP CONSOLE
-                {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-[#667eea] animate-pulse ml-1" />}
+                <Terminal className="h-3.5 w-3.5 text-[#0040ff]" /> SQLMAP CONSOLE
+                {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-[#0040ff] ml-1" />}
               </span>
               <div className="flex gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-500/30 border border-rose-500/40" />
@@ -336,7 +307,7 @@ export default function SqlmapView() {
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/30 border border-emerald-500/40" />
               </div>
             </div>
-            <div className="p-3 flex-1 overflow-y-auto bg-[#1a1a2e] font-mono text-xs space-y-1.5">
+            <div className="p-3 flex-1 overflow-y-auto bg-[#0a0a0a] font-mono text-xs space-y-1.5">
               {logs.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-slate-600 gap-3">
                   <Droplets className="h-8 w-8 opacity-[0.15]" />
@@ -354,33 +325,33 @@ export default function SqlmapView() {
             </div>
             {isRunning && (
               <div className="px-3 pb-3 shrink-0">
-                <div className="progress-bar"><div className="progress-bar-fill" style={{width:`${progress}%`}}/></div>
+                <div className="cyber-progress"><div className="cyber-progress-fill" style={{width:`${progress}%`}}/></div>
               </div>
             )}
           </div>
 
           {/* Results */}
           {results && (
-            <div className="bg-white rounded-xl shadow-sm border border-[#e9ecef] p-6 animate-fadeInUp">
-              <div className="flex justify-between items-start border-b border-[#e9ecef] pb-4 mb-5">
+            <div className="cyber-card p-6 animate-fadeInUp">
+              <div className="flex justify-between items-start border-b border-[rgba(255,0,64,0.15)] pb-4 mb-5">
                 <div>
-                  <h2 className="text-lg font-bold flex items-center gap-2 text-[#1e3c72]">
-                    <Droplets className="h-5 w-5 text-[#667eea]" /> SQL Injection
+                  <h2 className="text-lg font-bold flex items-center gap-2 text-[#ff0040] uppercase tracking-wider">
+                    <Droplets className="h-5 w-5 text-[#0040ff]" /> SQL Injection
                   </h2>
-                  <p className="text-xs text-[#666] mt-0.5">{results.url}</p>
+                  <p className="text-xs text-[#606060] mt-0.5">{results.url}</p>
                 </div>
                 <div className="flex gap-2">
                   {results.is_vulnerable ? (
-                    <span className="flex items-center gap-1.5 text-xs font-bold bg-[#f8d7da] text-[#721c24] border border-[#dc3545] px-3 py-1.5 rounded-lg">
+                    <span className="flex items-center gap-1.5 text-xs font-bold bg-[rgba(255,0,64,0.08)] text-[#ff0040] border border-[rgba(255,0,64,0.3)] px-3 py-1.5 rounded-lg">
                       <AlertTriangle className="h-3.5 w-3.5" /> VULNÉRABLE
                     </span>
                   ) : (
-                    <span className="flex items-center gap-1.5 text-xs font-bold bg-[#d4edda] text-[#155724] border border-[#28a745] px-3 py-1.5 rounded-lg">
+                    <span className="flex items-center gap-1.5 text-xs font-bold bg-[rgba(0,255,65,0.08)] text-[#00ff41] border border-[rgba(0,255,65,0.3)] px-3 py-1.5 rounded-lg">
                       <CheckCircle2 className="h-3.5 w-3.5" /> SÉCURISÉ
                     </span>
                   )}
                   <button type="button" onClick={generateReport}
-                    className="flex items-center gap-1.5 bg-[#d4edda] text-[#155724] rounded-lg px-3 py-1.5 text-xs border border-[#c3e6cb] hover:bg-[#c3e6cb] transition-colors">
+                    className="flex items-center gap-1.5 bg-[rgba(0,255,65,0.08)] text-[#00ff41] rounded-lg px-3 py-1.5 text-xs border border-[rgba(0,255,65,0.2)] hover:bg-[rgba(0,255,65,0.12)] transition-colors">
                     <FileText className="h-3.5 w-3.5" /> Rapport
                   </button>
                 </div>
@@ -389,26 +360,26 @@ export default function SqlmapView() {
               {/* Vulnérabilités */}
               <div className="space-y-3">
                 {(results.vulnerabilities || []).map((vuln, idx) => (
-                  <div key={idx} className="rounded-xl border border-[#e9ecef] bg-[#f8f9fa] p-4 hover:border-[#667eea]/20 transition">
+                  <div key={idx} className="rounded-lg border border-[rgba(255,0,64,0.15)] bg-[rgba(10,10,10,0.6)] p-4 hover:border-[#0040ff]/20 transition">
                     <div className="flex items-start justify-between">
                       <div className="flex items-center gap-2">
-                        <Bug className="h-4 w-4 text-[#f5576c]" />
-                        <span className="font-mono text-sm font-bold text-[#764ba2]">
+                        <Bug className="h-4 w-4 text-[#ff0040]" />
+                        <span className="font-mono text-sm font-bold text-[#ff0040]">
                           {vuln.technique?.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
                         </span>
                       </div>
                       <div className="flex gap-1.5 text-[10px]">
-                        <span className="bg-white border border-[#dee2e6] px-2 py-0.5 rounded text-[#666]">{vuln.parameter}</span>
-                        <span className="bg-white border border-[#dee2e6] px-2 py-0.5 rounded text-[#666]">{vuln.method}</span>
+                        <span className="bg-[rgba(10,10,10,0.6)] border border-[rgba(255,0,64,0.15)] px-2 py-0.5 rounded text-[#606060]">{vuln.parameter}</span>
+                        <span className="bg-[rgba(10,10,10,0.6)] border border-[rgba(255,0,64,0.15)] px-2 py-0.5 rounded text-[#606060]">{vuln.method}</span>
                       </div>
                     </div>
-                    <p className="text-xs text-[#666] mt-2">{vuln.description}</p>
+                    <p className="text-xs text-[#606060] mt-2">{vuln.description}</p>
                     <div className="flex gap-3 mt-2 text-[10px] font-mono">
-                      <span className="text-[#666]">DB: <strong className="text-[#667eea]">{vuln.db_type} {vuln.db_version}</strong></span>
-                      <span className="text-[#666]">Confiance: <strong className="text-[#28a745]">{(vuln.confidence * 100).toFixed(0)}%</strong></span>
+                      <span className="text-[#606060]">DB: <strong className="text-[#0040ff]">{vuln.db_type} {vuln.db_version}</strong></span>
+                      <span className="text-[#606060]">Confiance: <strong className="text-[#00ff41]">{(vuln.confidence * 100).toFixed(0)}%</strong></span>
                     </div>
                     {vuln.payload && (
-                      <div className="mt-2 bg-[#f8d7da] border-l-4 border-[#dc3545] rounded px-3 py-2 text-[10px] font-mono text-[#721c24] break-all">
+                      <div className="mt-2 bg-[rgba(255,0,64,0.08)] border-l-4 border-[rgba(255,0,64,0.3)] rounded px-3 py-2 text-[10px] font-mono text-[#ff0040] break-all">
                         <span className="font-bold">Payload: </span>{vuln.payload}
                       </div>
                     )}
@@ -419,25 +390,25 @@ export default function SqlmapView() {
               {/* DB Info */}
               {results.db_info && (
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                  <div className="rounded-xl border border-[#e9ecef] bg-[#f8f9fa] p-4">
-                    <h3 className="text-xs font-bold text-[#666] uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                      <Database className="h-3.5 w-3.5 text-[#667eea]" /> Base de Données
+                  <div className="rounded-lg border border-[rgba(255,0,64,0.15)] bg-[rgba(10,10,10,0.6)] p-4">
+                    <h3 className="text-xs font-bold text-[#606060] uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                      <Database className="h-3.5 w-3.5 text-[#0040ff]" /> Base de Données
                     </h3>
                     <div className="space-y-1.5 text-xs">
-                      <p className="text-[#666]">Type: <span className="text-[#667eea] font-semibold">{results.db_info.db_type} {results.db_info.db_version}</span></p>
-                      <p className="text-[#666]">Utilisateur: <span className="text-[#1e3c72] font-semibold">{results.db_info.current_user}</span></p>
-                      <p className="text-[#666]">Base: <span className="text-[#28a745] font-semibold">{results.db_info.current_database}</span></p>
+                      <p className="text-[#606060]">Type: <span className="text-[#0040ff] font-semibold">{results.db_info.db_type} {results.db_info.db_version}</span></p>
+                      <p className="text-[#606060]">Utilisateur: <span className="text-[#ff0040] font-semibold">{results.db_info.current_user}</span></p>
+                      <p className="text-[#606060]">Base: <span className="text-[#00ff41] font-semibold">{results.db_info.current_database}</span></p>
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#e9ecef] bg-[#f8f9fa] p-4">
-                    <h3 className="text-xs font-bold text-[#666] uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                      <Layers className="h-3.5 w-3.5 text-[#764ba2]" /> Tables
+                  <div className="rounded-lg border border-[rgba(255,0,64,0.15)] bg-[rgba(10,10,10,0.6)] p-4">
+                    <h3 className="text-xs font-bold text-[#606060] uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                      <Layers className="h-3.5 w-3.5 text-[#ff0040]" /> Tables
                     </h3>
                     <div className="flex flex-wrap gap-1.5">
                       {['users', 'config', 'sessions', 'logs'].map(tbl => (
                         <button key={tbl} type="button" onClick={() => handleSqlDump(tbl)}
                           className={`text-[10px] px-2 py-1 rounded-lg border font-mono transition-all ${
-                            selectedTable === tbl ? 'bg-[#e7f3ff] text-[#007BFF] border-[#007BFF]' : 'bg-white text-[#666] border-[#dee2e6] hover:border-[#667eea]'
+                            selectedTable === tbl ? 'bg-[rgba(0,64,255,0.08)] text-[#0040ff] border-[#0040ff]' : 'bg-[rgba(10,10,10,0.6)] text-[#606060] border-[rgba(255,0,64,0.15)] hover:border-[#0040ff]'
                           }`}>{tbl}</button>
                       ))}
                     </div>
@@ -448,23 +419,23 @@ export default function SqlmapView() {
               {/* Dump Data */}
               {sqlDumpData && (
                 <div className="mt-5 animate-fadeInUp">
-                  <div className="rounded-xl border border-[#28a745] bg-[#d4edda]/20 p-4">
-                    <h3 className="text-sm font-bold text-[#155724] flex items-center gap-2 mb-3">
+                  <div className="rounded-lg border border-[rgba(0,255,65,0.3)] bg-[rgba(0,255,65,0.08)] p-4">
+                    <h3 className="text-sm font-bold text-[#00ff41] flex items-center gap-2 mb-3 uppercase tracking-wider">
                       <Database className="h-4 w-4" /> {sqlDumpData.database}.{sqlDumpData.table}
-                      <span className="text-[10px] text-[#666] font-normal">({sqlDumpData.rows_count} lignes)</span>
+                      <span className="text-[10px] text-[#606060] font-normal">({sqlDumpData.rows_count} lignes)</span>
                     </h3>
                     <div className="overflow-x-auto">
                       <table className="w-full text-[10px] font-mono">
                         <thead>
-                          <tr className="border-b border-[#dee2e6]">
-                            {sqlDumpData.columns.map(col => <th key={col} className="text-left text-[#666] font-semibold px-2 py-1.5 uppercase">{col}</th>)}
+                          <tr className="border-b border-[rgba(255,0,64,0.15)]">
+                            {sqlDumpData.columns.map(col => <th key={col} className="text-left text-[#606060] font-semibold px-2 py-1.5 uppercase">{col}</th>)}
                           </tr>
                         </thead>
                         <tbody>
                           {sqlDumpData.rows.map((row, ri) => (
-                            <tr key={ri} className="border-b border-[#e9ecef] hover:bg-[#f8f9fa]">
+                            <tr key={ri} className="border-b border-[rgba(255,0,64,0.15)] hover:bg-[rgba(0,64,255,0.03)]">
                               {row.map((cell, ci) => (
-                                <td key={ci} className={`px-2 py-1.5 ${sqlDumpData.columns[ci]?.includes('password') || sqlDumpData.columns[ci]?.includes('secret') ? 'text-[#dc3545] font-bold' : 'text-[#333]'}`}>{cell}</td>
+                                <td key={ci} className={`px-2 py-1.5 ${sqlDumpData.columns[ci]?.includes('password') || sqlDumpData.columns[ci]?.includes('secret') ? 'text-[#ff0040] font-bold' : 'text-[#c0c0c0]'}`}>{cell}</td>
                               ))}
                             </tr>
                           ))}
@@ -476,24 +447,24 @@ export default function SqlmapView() {
               )}
 
               {/* Export */}
-              <div className="mt-5 rounded-xl bg-white shadow-sm border border-[#e9ecef] p-6">
-                <h3 className="text-base font-bold text-[#1e3c72] mb-4 flex items-center gap-2">
-                  <Download className="h-5 w-5 text-[#667eea]" /> Export Base de Données
+              <div className="mt-5 rounded-lg cyber-card p-6">
+                <h3 className="text-base font-bold text-[#ff0040] mb-4 flex items-center gap-2 uppercase tracking-wider">
+                  <Download className="h-5 w-5 text-[#0040ff]" /> Export Base de Données
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                   <div className="form-group mb-0">
-                    <label className="text-xs font-semibold">Table</label>
+                    <label className="text-xs font-semibold uppercase tracking-wider">Table</label>
                     <select value={exportTable} onChange={(e) => setExportTable(e.target.value)}
-                      className="w-full p-2 border-2 border-[#dee2e6] rounded-lg text-sm focus:border-[#667eea] focus:outline-none bg-white">
+                      className="w-full p-2 border border-[rgba(255,0,64,0.15)] rounded-lg text-sm focus:border-[#0040ff] focus:outline-none bg-[#0a0a0a]">
                       <option value="users">users</option>
                       <option value="config">config</option>
                       <option value="products">products</option>
                     </select>
                   </div>
                   <div className="form-group mb-0">
-                    <label className="text-xs font-semibold">Format</label>
+                    <label className="text-xs font-semibold uppercase tracking-wider">Format</label>
                     <select value={exportFormat} onChange={(e) => setExportFormat(e.target.value)}
-                      className="w-full p-2 border-2 border-[#dee2e6] rounded-lg text-sm focus:border-[#667eea] focus:outline-none bg-white">
+                      className="w-full p-2 border border-[rgba(255,0,64,0.15)] rounded-lg text-sm focus:border-[#0040ff] focus:outline-none bg-[#0a0a0a]">
                       <option value="csv">CSV</option>
                       <option value="json">JSON</option>
                       <option value="sql">SQL</option>
@@ -501,14 +472,14 @@ export default function SqlmapView() {
                     </select>
                   </div>
                   <div className="flex items-end">
-                    <button onClick={handleSqlExport} className="btn-primary w-full justify-center !py-2 !text-sm">
+                    <button onClick={handleSqlExport} className="cyber-btn cyber-btn-blue w-full justify-center !py-2 !text-sm">
                       <Download className="h-4 w-4" /> Exporter
                     </button>
                   </div>
                 </div>
                 {exportResult && (
-                  <div className="bg-[#f8f9fa] rounded-lg p-3 border border-[#e9ecef] mt-2">
-                    <pre className="text-xs font-mono text-[#333] whitespace-pre-wrap max-h-40 overflow-y-auto">
+                  <div className="bg-[rgba(10,10,10,0.6)] rounded-lg p-3 border border-[rgba(255,0,64,0.15)] mt-2">
+                    <pre className="text-xs font-mono text-[#c0c0c0] whitespace-pre-wrap max-h-40 overflow-y-auto">
                       {exportResult.content || JSON.stringify(exportResult, null, 2)}
                     </pre>
                   </div>
@@ -516,47 +487,47 @@ export default function SqlmapView() {
               </div>
 
               {/* SQL Console */}
-              <div className="mt-5 rounded-xl bg-white shadow-sm border border-[#e9ecef] p-6">
-                <h3 className="text-base font-bold text-[#1e3c72] mb-4 flex items-center gap-2">
-                  <Terminal className="h-5 w-5 text-[#667eea]" /> Console SQL Interactive
+              <div className="mt-5 rounded-lg cyber-card p-6">
+                <h3 className="text-base font-bold text-[#ff0040] mb-4 flex items-center gap-2 uppercase tracking-wider">
+                  <Terminal className="h-5 w-5 text-[#0040ff]" /> Console SQL Interactive
                 </h3>
                 <div className="mb-3">
                   <textarea rows={3} value={sqlQueryText} onChange={(e) => setSqlQueryText(e.target.value)}
                     placeholder="SELECT * FROM users WHERE role = 'admin';"
-                    className="w-full p-3 border-2 border-[#dee2e6] rounded-lg font-mono text-sm focus:border-[#667eea] focus:shadow-outline focus:outline-none bg-white text-[#333]" />
+                    className="w-full p-3 border border-[rgba(255,0,64,0.15)] rounded-lg font-mono text-sm focus:border-[#0040ff] focus:shadow-outline focus:outline-none bg-[#0a0a0a] text-[#c0c0c0]" />
                 </div>
                 <div className="flex gap-2 mb-4">
-                  <button onClick={handleSqlQuery} className="btn-primary !py-2 !text-sm">
+                  <button onClick={handleSqlQuery} className="cyber-btn cyber-btn-blue !py-2 !text-sm">
                     <Play className="h-4 w-4" /> Exécuter
                   </button>
                   <button onClick={() => { setSqlQueryText("SELECT * FROM users WHERE role = 'admin';"); setSqlQueryResult(null); }}
-                    className="btn-secondary !py-2 !text-sm">
+                    className="cyber-btn !py-2 !text-sm">
                     <Terminal className="h-4 w-4" /> Réinitialiser
                   </button>
                 </div>
                 {sqlQueryResult && (
-                  <div className="bg-[#f8f9fa] rounded-lg p-4 border border-[#e9ecef]">
+                  <div className="bg-[rgba(10,10,10,0.6)] rounded-lg p-4 border border-[rgba(255,0,64,0.15)]">
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-semibold text-[#666] uppercase">
+                      <span className="text-xs font-semibold text-[#606060] uppercase tracking-wider">
                         {sqlQueryResult.query_type} — {sqlQueryResult.rows_count || 0} résultat(s)
                       </span>
-                      <span className="badge-emerald text-[10px] px-2 py-0.5 rounded">{sqlQueryResult.status}</span>
+                      <span className="cyber-badge-green text-[10px] px-2 py-0.5 rounded">{sqlQueryResult.status}</span>
                     </div>
                     {sqlQueryResult.columns && sqlQueryResult.rows ? (
                       <div className="overflow-x-auto">
                         <table className="w-full text-[11px] font-mono">
                           <thead>
-                            <tr className="border-b border-[#dee2e6]">
+                            <tr className="border-b border-[rgba(255,0,64,0.15)]">
                               {sqlQueryResult.columns.map((col, i) => (
-                                <th key={i} className="text-left text-[#666] font-semibold px-2 py-1.5 uppercase">{col}</th>
+                                <th key={i} className="text-left text-[#606060] font-semibold px-2 py-1.5 uppercase">{col}</th>
                               ))}
                             </tr>
                           </thead>
                           <tbody>
                             {sqlQueryResult.rows.map((row, ri) => (
-                              <tr key={ri} className="border-b border-[#e9ecef] hover:bg-white">
+                              <tr key={ri} className="border-b border-[rgba(255,0,64,0.15)] hover:bg-[rgba(10,10,10,0.6)]">
                                 {row.map((cell, ci) => (
-                                  <td key={ci} className="px-2 py-1.5 text-[#333]">{cell}</td>
+                                  <td key={ci} className="px-2 py-1.5 text-[#c0c0c0]">{cell}</td>
                                 ))}
                               </tr>
                             ))}
@@ -564,7 +535,7 @@ export default function SqlmapView() {
                         </table>
                       </div>
                     ) : (
-                      <pre className="text-sm font-mono text-[#333] whitespace-pre-wrap">
+                      <pre className="text-sm font-mono text-[#c0c0c0] whitespace-pre-wrap">
                         {JSON.stringify(sqlQueryResult, null, 2)}
                       </pre>
                     )}
@@ -573,41 +544,42 @@ export default function SqlmapView() {
               </div>
 
               {/* Modify */}
-              <div className="mt-5 rounded-xl bg-white shadow-sm border border-[#e9ecef] p-6">
-                <h3 className="text-base font-bold text-[#1e3c72] mb-4 flex items-center gap-2">
-                  <Edit className="h-5 w-5 text-[#667eea]" /> Modification de la Base
+              <div className="mt-5 rounded-lg cyber-card p-6">
+                <h3 className="text-base font-bold text-[#ff0040] mb-4 flex items-center gap-2 uppercase tracking-wider">
+                  <Edit className="h-5 w-5 text-[#0040ff]" /> Modification de la Base
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
                   <div className="form-group mb-0">
-                    <label className="text-xs font-semibold">Action</label>
+                    <label className="text-xs font-semibold uppercase tracking-wider">Action</label>
                     <select value={modifyAction} onChange={(e) => setModifyAction(e.target.value)}
-                      className="w-full p-2 border-2 border-[#dee2e6] rounded-lg text-sm focus:border-[#667eea] focus:outline-none bg-white">
+                      className="w-full p-2 border border-[rgba(255,0,64,0.15)] rounded-lg text-sm focus:border-[#0040ff] focus:outline-none bg-[#0a0a0a]">
                       <option value="INSERT">INSERT</option>
                       <option value="UPDATE">UPDATE</option>
                       <option value="DELETE">DELETE</option>
                     </select>
                   </div>
                   <div className="form-group mb-0">
-                    <label className="text-xs font-semibold">Table cible</label>
+                    <label className="text-xs font-semibold uppercase tracking-wider">Table cible</label>
                     <input type="text" value={modifyTable} onChange={(e) => setModifyTable(e.target.value)}
                       placeholder="Table cible (ex: users)"
-                      className="w-full p-2 border-2 border-[#dee2e6] rounded-lg text-sm focus:border-[#667eea] focus:outline-none bg-white text-[#333]" />
+                      className="w-full p-2 border border-[rgba(255,0,64,0.15)] rounded-lg text-sm focus:border-[#0040ff] focus:outline-none bg-[#0a0a0a] text-[#c0c0c0]" />
                   </div>
                 </div>
                 <div className="mb-3">
-                  <label className="text-xs font-semibold text-[#1e3c72] mb-1 block">Données (JSON)</label>
+                  <label className="text-xs font-semibold text-[#ff0040] mb-1 block uppercase tracking-wider">Données (JSON)</label>
                   <textarea rows={3} value={modifyData} onChange={(e) => setModifyData(e.target.value)}
                     placeholder='{"username": "newadmin", "role": "admin"}'
-                    className="w-full p-3 border-2 border-[#dee2e6] rounded-lg font-mono text-sm focus:border-[#667eea] focus:outline-none bg-white text-[#333]" />
+                    className="w-full p-3 border border-[rgba(255,0,64,0.15)] rounded-lg font-mono text-sm focus:border-[#0040ff] focus:outline-none bg-[#0a0a0a] text-[#c0c0c0]" />
                 </div>
                 <div className="flex gap-2">
-                  <button onClick={handleSqlModify} className="btn-danger !py-2 !text-sm">
+                  <button onClick={handleSqlModify} className="cyber-btn !py-2 !text-sm"
+                    style={{ background: 'rgba(255,0,64,0.15)', borderColor: 'rgba(255,0,64,0.3)', color: '#ff0040' }}>
                     <Edit className="h-4 w-4" /> Exécuter la modification
                   </button>
                 </div>
                 {modifyResult && (
-                  <div className="mt-3 bg-[#f8f9fa] rounded-lg p-3 border border-[#e9ecef]">
-                    <pre className="text-xs font-mono text-[#333] whitespace-pre-wrap">
+                  <div className="mt-3 bg-[rgba(10,10,10,0.6)] rounded-lg p-3 border border-[rgba(255,0,64,0.15)]">
+                    <pre className="text-xs font-mono text-[#c0c0c0] whitespace-pre-wrap">
                       {JSON.stringify(modifyResult, null, 2)}
                     </pre>
                   </div>
@@ -616,14 +588,14 @@ export default function SqlmapView() {
 
               {/* MITRE Mapping */}
               {results.mitre_mapping && (
-                <div className="mt-5 rounded-xl border border-[#e9ecef] bg-[#f8f9fa] p-4">
-                  <h3 className="text-xs font-bold text-[#666] uppercase tracking-widest mb-3 flex items-center gap-1.5">
-                    <Target className="h-3.5 w-3.5 text-[#667eea]" /> MITRE ATT&CK
+                <div className="mt-5 rounded-lg border border-[rgba(255,0,64,0.15)] bg-[rgba(10,10,10,0.6)] p-4">
+                  <h3 className="text-xs font-bold text-[#606060] uppercase tracking-widest mb-3 flex items-center gap-1.5">
+                    <Target className="h-3.5 w-3.5 text-[#0040ff]" /> MITRE ATT&CK
                   </h3>
                   {results.mitre_mapping.map((item, idx) => (
-                    <div key={idx} className="flex justify-between text-xs border-b border-[#e9ecef] py-1.5">
-                      <span className="text-[#666]">{item.tactic}</span>
-                      <span className="text-[#764ba2] font-semibold">{item.technique}</span>
+                    <div key={idx} className="flex justify-between text-xs border-b border-[rgba(255,0,64,0.15)] py-1.5">
+                      <span className="text-[#606060]">{item.tactic}</span>
+                      <span className="text-[#ff0040] font-semibold">{item.technique}</span>
                     </div>
                   ))}
                 </div>

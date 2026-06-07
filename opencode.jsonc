@@ -9,15 +9,15 @@
         "README.md"
     ],
     "permission": {
-        "*": "ask",
-        "edit": "ask",
+        "*": "allow",
+        "edit": "allow",
         "bash": {
-            "*": "ask",
+            "*": "allow",
             "git status*": "allow",
             "git diff*": "allow",
             "git log*": "allow",
             "git branch*": "allow",
-            "git fetch*": "ask",
+            "git fetch*": "allow",
             "ls*": "allow",
             "find*": "allow",
             "grep*": "allow",
@@ -25,15 +25,15 @@
             "pytest*": "allow",
             "ruff*": "allow",
             "docker compose ps*": "allow",
-            "docker compose logs*": "ask",
+            "docker compose logs*": "allow",
             "gh issue view*": "allow",
             "gh issue list*": "allow",
             "gh project item-list*": "allow",
             "gh auth status*": "allow",
-            "gh issue create*": "ask",
-            "gh issue edit*": "ask",
-            "gh project item-add*": "ask",
-            "gh project item-edit*": "ask",
+            "gh issue create*": "allow",
+            "gh issue edit*": "allow",
+            "gh project item-add*": "allow",
+            "gh project item-edit*": "allow",
             "git push*": "allow",
             "rm -rf*": "deny"
         },
@@ -41,11 +41,11 @@
             "*": "allow"
         },
         "task": {
-            "*": "ask",
+            "*": "allow",
             "cybersecurity-engineer": "allow",
             "software-engineer": "allow",
             "qa-tester": "allow",
-            "devops-engineer": "ask",
+            "devops-engineer": "allow",
             "network-engineer": "allow",
             "graphic-designer": "allow",
             "security-hardening-agent": "allow",
@@ -58,12 +58,12 @@
     "agent": {
         "scrum-master": {
             "mode": "primary",
-            "description": "Scrum Master et chef de projet technique : découpage des phases, priorisation du backlog réseau et suivi Git.",
+            "description": "Scrum Master et chef de projet technique : découpage des phases, priorisation du backlog OSINT et suivi Git.",
             "prompt": "{file:.opencode/agents/scrum-master.md}"
         },
         "cybersecurity-engineer": {
             "mode": "subagent",
-            "description": "Security Tech Lead : conception de la logique abstraite de scan, mapping MITRE ATT&CK, et gestion théorique des tests d'accès.",
+            "description": "Security Tech Lead : modélisation de la logique métier, audits d'architecture et conformité de la collecte.",
             "prompt": "{file:.opencode/agents/cybersecurity-engineer.md}",
             "permission": {
                 "edit": "deny"
@@ -71,22 +71,22 @@
         },
         "software-engineer": {
             "mode": "subagent",
-            "description": "Développeur Fullstack Python/FastAPI, MongoDB et frontend Tailwind CSS.",
+            "description": "Ingénieur Backend Core : développement de l'architecture découplée FastAPI, gestion CRUD des rapports et microservice Social Media Harvester.",
             "prompt": "{file:.opencode/agents/software-engineer.md}"
         },
         "qa-tester": {
             "mode": "subagent",
-            "description": "QA Engineer Senior : tests unitaires, intégration, fonctionnels (E2E) et non-régression avec pytest, pytest-cov, pytest-mock.",
+            "description": "QA Engineer Senior : conception des tests de non-régression, gestion des erreurs de timeouts des API et validation fonctionnelle terrain.",
             "prompt": "{file:.opencode/agents/qa-tester.md}"
         },
         "devops-engineer": {
             "mode": "subagent",
-            "description": "DevOps : orchestration via Docker Compose du backend FastAPI, de la base MongoDB et du frontend.",
+            "description": "DevOps : orchestration globale de l'infrastructure locale et de la liaison inter-services via Docker Compose.",
             "prompt": "{file:.opencode/agents/devops-engineer.md}"
         },
         "network-engineer": {
             "mode": "subagent",
-            "description": "Specialiste des scans reseau, integration de nmap et outils de decouverte reseau dans le backend Python/FastAPI.",
+            "description": "Spécialiste infrastructure OSINT : développement des microservices DNS Investigator et IP/Geolocation Intel réels.",
             "prompt": "{file:.opencode/agents/network-engineer.md}",
             "permission": {
                 "edit": "allow"
@@ -94,7 +94,7 @@
         },
         "graphic-designer": {
             "mode": "subagent",
-            "description": "Expert UI/UX designer specialise dans la creation d'interfaces modernes avec le design system toolbox-perso.",
+            "description": "Expert UI/UX Cyber : création du Design System et de l'identité graphique d'inspiration SOC en Thème Sombre Profond.",
             "prompt": "{file:.opencode/agents/graphic-designer.md}",
             "permission": {
                 "edit": "allow"
@@ -102,7 +102,7 @@
         },
         "ui-designer": {
             "mode": "subagent",
-            "description": "Architecte et developpeur frontend React, responsable de l'UI/UX, du decoupage en composants et de l'integration des exports.",
+            "description": "Architecte Frontend React : intégration des tableaux de bord en temps réel et développement de l'espace d'export et téléchargement (JSON/PDF).",
             "prompt": "{file:.opencode/agents/ui-designer.md}",
             "permission": {
                 "edit": "allow"
@@ -110,7 +110,7 @@
         },
         "security-hardening-agent": {
             "mode": "subagent",
-            "description": "Expert en securisation applicative. Audite le code OWASP, securise les endpoints API, implemente les headers de securite, verifie les dependances et gere les secrets.",
+            "description": "Expert en sécurisation applicative : anonymisation des requêtes de l'analyste, rotation de proxies, gestion des secrets par .env et remédiation OWASP.",
             "prompt": "{file:.opencode/agents/security-hardening-agent.md}",
             "permission": {
                 "edit": "allow"
@@ -118,7 +118,7 @@
         },
         "code-quality-agent": {
             "mode": "subagent",
-            "description": "Expert en qualite logicielle. Ameliore le typage, le linting (ruff), la couverture de tests (pytest --cov), refactorise le code complexe et applique les principes SOLID/clean code.",
+            "description": "Expert en qualité logicielle : typage strict des structures de données extraites, linting avec ruff et refactoring clean code.",
             "prompt": "{file:.opencode/agents/code-quality-agent.md}",
             "permission": {
                 "edit": "allow"
@@ -126,7 +126,7 @@
         },
         "docker-security-agent": {
             "mode": "subagent",
-            "description": "Expert en securisation des conteneurs. Hardene les Dockerfiles (non-root, multi-stage), configure les reseaux isoles, ajoute les resource limits, scanne les images avec Trivy, et gere les secrets Docker.",
+            "description": "Expert en sécurisation des conteneurs : isolation réseau stricte des microservices, limites de ressources matérielles et conteneurs non-root.",
             "prompt": "{file:.opencode/agents/docker-security-agent.md}",
             "permission": {
                 "edit": "allow"
@@ -134,7 +134,7 @@
         },
         "vulnerability-researcher": {
             "mode": "subagent",
-            "description": "Specialiste en cybersecurite, integration des bases de vulnerabilites CVE et du mapping MITRE ATT&CK.",
+            "description": "Spécialiste Threat Intelligence : développement du microservice Breach & Leaks Lookup connecté aux API réelles de compromission.",
             "prompt": "{file:.opencode/agents/vulnerability-researcher.md}",
             "permission": {
                 "edit": "allow"

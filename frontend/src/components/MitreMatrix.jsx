@@ -1,101 +1,252 @@
-import React, { useState } from 'react';
-import { Target, ChevronDown, ChevronRight, AlertTriangle, Info, ExternalLink } from 'lucide-react';
-
-const mitreData = [
-  { tactic: 'Reconnaissance', techniques: [
-    { id: 'T1046', name: 'Network Service Scanning', count: 6, campaigns: ['Scan réseau 192.168.1.0/24'] },
-    { id: 'T1595', name: 'Active Scanning', count: 4, campaigns: ['Scan réseau 192.168.1.0/24'] },
-    { id: 'T1592', name: 'Gather Victim Host Information', count: 2, campaigns: ['Scan réseau 192.168.1.0/24'] },
-  ]},
-  { tactic: 'Resource Development', techniques: [
-    { id: 'T1583.001', name: 'Domains', count: 1, campaigns: ['Reconnaissance IP 8.8.8.8'] },
-  ]},
-  { tactic: 'Initial Access', techniques: [
-    { id: 'T1190', name: 'Exploit Public-Facing Application', count: 3, campaigns: ['SQL Injection - app-web'] },
-    { id: 'T1133', name: 'External Remote Services', count: 1, campaigns: ['Audit SSH - serveur DMZ'] },
-  ]},
-  { tactic: 'Execution', techniques: [
-    { id: 'T1059', name: 'Command and Scripting Interpreter', count: 2, campaigns: ['Metasploit - serveur DMZ'] },
-    { id: 'T1203', name: 'Exploitation for Client Execution', count: 1, campaigns: ['Metasploit - serveur DMZ'] },
-  ]},
-  { tactic: 'Persistence', techniques: [
-    { id: 'T1098', name: 'Account Manipulation', count: 1, campaigns: ['Metasploit post-exploitation'] },
-  ]},
-  { tactic: 'Privilege Escalation', techniques: [
-    { id: 'T1068', name: 'Exploitation for Privilege Escalation', count: 1, campaigns: ['Metasploit - serveur DMZ'] },
-  ]},
-  { tactic: 'Defense Evasion', techniques: [
-    { id: 'T1070', name: 'Indicator Removal', count: 1, campaigns: ['Metasploit post-exploitation'] },
-    { id: 'T1027', name: 'Obfuscated Files or Information', count: 1, campaigns: ['SQL Injection - app-web'] },
-  ]},
-  { tactic: 'Credential Access', techniques: [
-    { id: 'T1110.001', name: 'Password Guessing', count: 2, campaigns: ['Audit SSH - serveur DMZ'] },
-    { id: 'T1056.001', name: 'Input Capture', count: 1, campaigns: ['SQL Injection - app-web'] },
-    { id: 'T1555', name: 'Credentials from Password Stores', count: 1, campaigns: ['Metasploit post-exploitation'] },
-  ]},
-  { tactic: 'Discovery', techniques: [
-    { id: 'T1046', name: 'Network Service Discovery', count: 3, campaigns: ['Scan réseau 192.168.1.0/24'] },
-    { id: 'T1082', name: 'System Information Discovery', count: 2, campaigns: ['Metasploit - serveur DMZ'] },
-    { id: 'T1040', name: 'Network Sniffing', count: 1, campaigns: ['Scan Wi-Fi local'] },
-  ]},
-  { tactic: 'Lateral Movement', techniques: [
-    { id: 'T1021.004', name: 'SSH', count: 2, campaigns: ['Audit SSH - serveur DMZ'] },
-    { id: 'T1021.001', name: 'Remote Desktop Protocol', count: 1, campaigns: ['Audit RDP - workstations'] },
-  ]},
-  { tactic: 'Collection', techniques: [
-    { id: 'T1005', name: 'Data from Local System', count: 1, campaigns: ['Metasploit post-exploitation'] },
-    { id: 'T1213', name: 'Data from Information Repositories', count: 1, campaigns: ['SQL Injection - app-web'] },
-  ]},
-];
+import React, { useState, useEffect } from 'react';
+import { Target, ChevronDown, ChevronRight, AlertTriangle, ExternalLink, Loader2 } from 'lucide-react';
+import { apiUrl } from '../shared.js';
 
 const tacticColors = {
-  'Reconnaissance': { bg: '#e3f2fd', text: '#0d47a1', border: '#90caf9' },
-  'Resource Development': { bg: '#f3e5f5', text: '#6a1b9a', border: '#ce93d8' },
-  'Initial Access': { bg: '#d4edda', text: '#155724', border: '#a3d9b1' },
-  'Execution': { bg: '#e7f3ff', text: '#004085', border: '#7abaff' },
-  'Persistence': { bg: '#fff3cd', text: '#856404', border: '#ffeeba' },
-  'Privilege Escalation': { bg: '#f8d7da', text: '#721c24', border: '#f1aeb5' },
-  'Defense Evasion': { bg: '#e2e3e5', text: '#383d41', border: '#c6c8ca' },
-  'Credential Access': { bg: '#fce4ec', text: '#c62828', border: '#f48fb1' },
-  'Discovery': { bg: '#e8f5e9', text: '#1b5e20', border: '#a5d6a7' },
-  'Lateral Movement': { bg: '#fff8e1', text: '#f57f17', border: '#ffecb3' },
-  'Collection': { bg: '#f3e5f5', text: '#6a1b9a', border: '#ce93d8' },
-  'Exfiltration': { bg: '#ffebee', text: '#b71c1c', border: '#ef9a9a' },
-  'Command and Control': { bg: '#e0f2f1', text: '#004d40', border: '#80cbc4' },
+  'Reconnaissance': { bg: 'rgba(0,64,255,0.08)', text: '#0040ff', border: 'rgba(0,64,255,0.2)' },
+  'Resource Development': { bg: 'rgba(255,0,255,0.08)', text: '#ff00ff', border: 'rgba(255,0,255,0.2)' },
+  'Initial Access': { bg: 'rgba(0,255,65,0.08)', text: '#00ff41', border: 'rgba(0,255,65,0.2)' },
+  'Execution': { bg: 'rgba(0,64,255,0.08)', text: '#0040ff', border: 'rgba(0,64,255,0.2)' },
+  'Persistence': { bg: 'rgba(255,170,0,0.08)', text: '#ffaa00', border: 'rgba(255,170,0,0.2)' },
+  'Privilege Escalation': { bg: 'rgba(255,0,64,0.08)', text: '#ff0040', border: 'rgba(255,0,64,0.2)' },
+  'Defense Evasion': { bg: 'rgba(96,96,96,0.08)', text: '#c0c0c0', border: 'rgba(96,96,96,0.2)' },
+  'Credential Access': { bg: 'rgba(255,0,64,0.08)', text: '#ff0040', border: 'rgba(255,0,64,0.2)' },
+  'Discovery': { bg: 'rgba(0,255,65,0.08)', text: '#00ff41', border: 'rgba(0,255,65,0.2)' },
+  'Lateral Movement': { bg: 'rgba(255,170,0,0.08)', text: '#ffaa00', border: 'rgba(255,170,0,0.2)' },
+  'Collection': { bg: 'rgba(255,0,255,0.08)', text: '#ff00ff', border: 'rgba(255,0,255,0.2)' },
+  'Exfiltration': { bg: 'rgba(255,0,64,0.08)', text: '#ff0040', border: 'rgba(255,0,64,0.2)' },
+  'Command and Control': { bg: 'rgba(0,64,255,0.08)', text: '#0040ff', border: 'rgba(0,64,255,0.2)' },
 };
 
+/** Ordre d'affichage des tactiques MITRE ATT&CK */
+const TACTIC_ORDER = [
+  'Reconnaissance',
+  'Resource Development',
+  'Initial Access',
+  'Execution',
+  'Persistence',
+  'Privilege Escalation',
+  'Defense Evasion',
+  'Credential Access',
+  'Discovery',
+  'Lateral Movement',
+  'Collection',
+  'Command and Control',
+  'Exfiltration',
+];
+
+/**
+ * Fusionne les données des outils MITRE avec les campagnes réelles.
+ *
+ * @param {Array} toolMapping  – [{ tool, techniques: [{id, name, tactic, description}] }]
+ * @param {Array} campaigns    – [{ name, mitre_techniques: [{id, name, tactic}] }]
+ * @returns {Array} mitreData  – [{ tactic, techniques: [{id, name, count, campaigns}] }]
+ */
+function mergeMitreData(toolMapping, campaigns) {
+  // Construit une Map technique_id → infos + compteurs
+  const techMap = new Map();
+
+  // 1. Tous les techniques connues depuis le mapping outil
+  for (const entry of toolMapping) {
+    for (const tech of entry.techniques) {
+      if (!techMap.has(tech.id)) {
+        techMap.set(tech.id, {
+          id: tech.id,
+          name: tech.name,
+          tactic: tech.tactic,
+          description: tech.description || '',
+          count: 0,
+          campaigns: [],
+        });
+      }
+    }
+  }
+
+  // 2. Comptage par campagne
+  for (const campaign of campaigns) {
+    const techs = campaign.mitre_techniques || [];
+    for (const tech of techs) {
+      const entry = techMap.get(tech.id);
+      if (entry) {
+        entry.count += 1;
+        if (campaign.name && !entry.campaigns.includes(campaign.name)) {
+          entry.campaigns.push(campaign.name);
+        }
+      }
+    }
+  }
+
+  // 3. Regroupement par tactique dans l'ordre ATT&CK
+  const grouped = {};
+  for (const tech of techMap.values()) {
+    if (!grouped[tech.tactic]) {
+      grouped[tech.tactic] = [];
+    }
+    grouped[tech.tactic].push(tech);
+  }
+
+  return TACTIC_ORDER
+    .filter((tactic) => grouped[tactic] && grouped[tactic].length > 0)
+    .map((tactic) => ({
+      tactic,
+      techniques: grouped[tactic],
+    }));
+}
+
 export default function MitreMatrix() {
+  const [mitreData, setMitreData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [expandedTactic, setExpandedTactic] = useState(null);
   const [selectedTechnique, setSelectedTechnique] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchData() {
+      setLoading(true);
+      setError(null);
+
+      try {
+        const [toolsRes, campaignsRes] = await Promise.all([
+          fetch(apiUrl + '/api/vulns/mitre/tools'),
+          fetch(apiUrl + '/api/campaigns'),
+        ]);
+
+        if (!toolsRes.ok) {
+          throw new Error(`Erreur API outils MITRE : ${toolsRes.status} ${toolsRes.statusText}`);
+        }
+        if (!campaignsRes.ok) {
+          throw new Error(`Erreur API campagnes : ${campaignsRes.status} ${campaignsRes.statusText}`);
+        }
+
+        const toolsJson = await toolsRes.json();
+        const campaignsJson = await campaignsRes.json();
+
+        if (cancelled) return;
+
+        const mapping = toolsJson.mapping || [];
+        const campaigns = Array.isArray(campaignsJson) ? campaignsJson : [];
+
+        const merged = mergeMitreData(mapping, campaigns);
+        setMitreData(merged);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Erreur lors du chargement des données MITRE');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const toggleTactic = (tactic) => {
     setExpandedTactic(expandedTactic === tactic ? null : tactic);
     setSelectedTechnique(null);
   };
 
+  // --- États : chargement, erreur, vide ---
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="text-center space-y-4">
+          <Loader2 className="h-10 w-10 animate-spin text-[#0040ff] mx-auto" />
+          <p className="text-sm text-[#606060]">Chargement de la matrice MITRE ATT&CK...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-6 animate-fadeInUp">
+        <div>
+          <h1 className="text-2xl font-bold text-[#ff0040] mb-1 uppercase tracking-wider">Matrice MITRE ATT&CK</h1>
+          <p className="text-sm text-[#606060]">Erreur de chargement</p>
+        </div>
+        <div className="cyber-card p-6 text-center">
+          <AlertTriangle className="h-12 w-12 text-[#ff0040] mx-auto mb-3" />
+          <p className="text-sm text-[#ff0040] font-bold mb-1">Erreur de connexion</p>
+          <p className="text-xs text-[#606060]">{error}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 px-4 py-2 text-xs font-bold uppercase tracking-wider border border-[#ff0040] text-[#ff0040] rounded hover:bg-[rgba(255,0,64,0.1)] transition-colors"
+          >
+            Réessayer
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Vérifie si au moins une technique a des occurrences dans une campagne
+  const hasAnyUsage = mitreData.some((t) =>
+    t.techniques.some((tech) => tech.count > 0),
+  );
+
+  if (!hasAnyUsage) {
+    return (
+      <div className="space-y-6 animate-fadeInUp">
+        <div>
+          <h1 className="text-2xl font-bold text-[#ff0040] mb-1 uppercase tracking-wider">Matrice MITRE ATT&CK</h1>
+          <p className="text-sm text-[#606060]">Aucune donnée d'analyse</p>
+        </div>
+        <div className="cyber-card p-8 text-center">
+          <Target className="h-14 w-14 text-[#606060] mx-auto mb-4" />
+          <p className="text-base font-bold text-[#c0c0c0] mb-2">
+            Aucune technique MITRE enregistrée
+          </p>
+          <p className="text-sm text-[#606060] max-w-md mx-auto">
+            Lancez des campagnes pour générer des données.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // --- Calculs pour les stats ---
+
   const totalTechniques = mitreData.reduce((acc, t) => acc + t.techniques.length, 0);
-  const totalCampaigns = [...new Set(mitreData.flatMap(t => t.techniques.flatMap(tech => tech.campaigns)))].length;
+  const allCampaignNames = new Set(
+    mitreData.flatMap((t) => t.techniques.flatMap((tech) => tech.campaigns)),
+  );
+  const totalCampaigns = allCampaignNames.size;
+  const highPriorityCount = mitreData
+    .filter(
+      (t) => t.tactic === 'Initial Access' || t.tactic === 'Credential Access',
+    )
+    .reduce((a, t) => a + t.techniques.length, 0);
 
   return (
     <div className="space-y-6 animate-fadeInUp">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-white mb-1">Matrice MITRE ATT&CK</h1>
-        <p className="text-sm text-white/60">{totalTechniques} techniques · {totalCampaigns} campagnes · {mitreData.length} tactiques</p>
+        <h1 className="text-2xl font-bold text-[#ff0040] mb-1 uppercase tracking-wider">Matrice MITRE ATT&CK</h1>
+        <p className="text-sm text-[#606060]">{totalTechniques} techniques - {totalCampaigns} campagnes - {mitreData.length} tactiques</p>
       </div>
 
       {/* Stats cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: 'Tactiques', value: mitreData.length, color: '#667eea' },
-          { label: 'Techniques', value: totalTechniques, color: '#11998e' },
-          { label: 'Campagnes', value: totalCampaigns, color: '#f093fb' },
-          { label: 'Hautes priorités', value: mitreData.filter(t => t.tactic === 'Initial Access' || t.tactic === 'Credential Access').reduce((a, t) => a + t.techniques.length, 0), color: '#f5576c' },
+          { label: 'Tactiques', value: mitreData.length, color: '#0040ff' },
+          { label: 'Techniques', value: totalTechniques, color: '#00ff41' },
+          { label: 'Campagnes', value: totalCampaigns, color: '#ff00ff' },
+          { label: 'Hautes priorites', value: highPriorityCount, color: '#ff0040' },
         ].map((k, i) => (
-          <div key={i} className="bg-white rounded-xl p-4 shadow-sm card-hover">
-            <div className="stat-info text-center">
-              <h3 style={{ color: k.color }}>{k.value}</h3>
-              <p>{k.label}</p>
+          <div key={i} className="cyber-card p-4">
+            <div className="text-center">
+              <h3 className="text-2xl font-bold" style={{ color: k.color }}>{k.value}</h3>
+              <p className="text-[10px] text-[#606060] uppercase tracking-wider mt-1">{k.label}</p>
             </div>
           </div>
         ))}
@@ -109,7 +260,7 @@ export default function MitreMatrix() {
           const techCount = tactic.techniques.length;
 
           return (
-            <div key={tactic.tactic} className="bg-white rounded-xl shadow-sm overflow-hidden border border-[#e9ecef]">
+            <div key={tactic.tactic} className="cyber-card overflow-hidden">
               {/* Tactic Header - Clickable */}
               <button
                 type="button"
@@ -118,18 +269,18 @@ export default function MitreMatrix() {
                 style={{ background: colors.bg }}
               >
                 <div className="flex items-center gap-3">
-                  <div className="p-1.5 rounded-lg" style={{ background: colors.border + '60' }}>
+                  <div className="p-1.5 rounded" style={{ background: colors.border }}>
                     <Target className="h-4 w-4" style={{ color: colors.text }} />
                   </div>
                   <div className="text-left">
-                    <h3 className="text-sm font-bold" style={{ color: colors.text }}>{tactic.tactic}</h3>
+                    <h3 className="text-sm font-bold uppercase tracking-wider" style={{ color: colors.text }}>{tactic.tactic}</h3>
                     <p className="text-[10px] font-semibold" style={{ color: colors.text + 'cc' }}>
                       {techCount} technique{techCount > 1 ? 's' : ''}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: colors.border, color: colors.text }}>
+                  <span className="cyber-badge text-[10px]" style={{ borderColor: colors.border, color: colors.text, background: colors.bg }}>
                     {tactic.techniques.reduce((a, t) => a + t.count, 0)} occ.
                   </span>
                   {isExpanded ? <ChevronDown className="h-4 w-4" style={{ color: colors.text }} /> : <ChevronRight className="h-4 w-4" style={{ color: colors.text }} />}
@@ -143,27 +294,27 @@ export default function MitreMatrix() {
                     const isSelected = selectedTechnique === tech.id;
                     return (
                       <div key={tech.id}
-                        className={`rounded-xl border transition-all duration-200 cursor-pointer ${
+                        className={`cyber-card transition-all duration-200 cursor-pointer ${
                           isSelected
-                            ? 'border-[#667eea] bg-[#e7f3ff] shadow-sm'
-                            : 'border-[#e9ecef] bg-[#f8f9fa] hover:border-[#667eea]/30'
+                            ? 'border-[#0040ff] shadow-[0_0_15px_rgba(0,64,255,0.15)]'
+                            : 'hover:border-[rgba(0,64,255,0.3)]'
                         }`}
                         onClick={() => setSelectedTechnique(isSelected ? null : tech.id)}
                       >
                         <div className="p-3">
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-[10px] font-bold font-mono ${
-                                isSelected ? 'bg-[#667eea] text-white' : 'bg-white border border-[#dee2e6] text-[#667eea]'
+                              <span className={`inline-flex items-center justify-center w-7 h-7 rounded text-[10px] font-bold font-mono border ${
+                                isSelected ? 'bg-[#0040ff] text-[#0a0a0a] border-[#0040ff]' : 'bg-[#0a0a0a] border-[rgba(255,0,64,0.2)] text-[#0040ff]'
                               }`}>
                                 {tech.id.replace('T', '')}
                               </span>
                               <div className="min-w-0">
-                                <p className="text-xs font-bold text-[#1e3c72]">{tech.id} — {tech.name}</p>
-                                <p className="text-[10px] text-[#666] mt-0.5">{tech.count} occurrence{tech.count > 1 ? 's' : ''} dans {tech.campaigns.length} campagne{tech.campaigns.length > 1 ? 's' : ''}</p>
+                                <p className="text-xs font-bold text-[#ff0040]">{tech.id} - {tech.name}</p>
+                                <p className="text-[10px] text-[#606060] mt-0.5">{tech.count} occurrence{tech.count > 1 ? 's' : ''} dans {tech.campaigns.length} campagne{tech.campaigns.length > 1 ? 's' : ''}</p>
                               </div>
                             </div>
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-[#dee2e6] text-[#666] shrink-0">
+                            <span className="cyber-badge text-[10px] shrink-0">
                               <AlertTriangle className="h-2.5 w-2.5" />
                               {tech.count}
                             </span>
@@ -171,16 +322,20 @@ export default function MitreMatrix() {
 
                           {/* Campaigns (shown when selected) */}
                           {isSelected && (
-                            <div className="mt-3 pt-3 border-t border-[#e9ecef] animate-fadeInUp">
-                              <p className="text-[10px] font-bold text-[#666] uppercase tracking-wider mb-2">Campagnes associées</p>
+                            <div className="mt-3 pt-3 cyber-divider animate-fadeInUp">
+                              <p className="text-[10px] font-bold text-[#606060] uppercase tracking-wider mb-2">Campagnes associees</p>
                               <div className="flex flex-wrap gap-1.5">
-                                {tech.campaigns.map((campaign, idx) => (
-                                  <span key={idx} className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#dee2e6] text-[#666] font-medium">
-                                    {campaign}
-                                  </span>
-                                ))}
+                                {tech.campaigns.length > 0 ? (
+                                  tech.campaigns.map((campaign, idx) => (
+                                    <span key={idx} className="cyber-badge text-[10px]">
+                                      {campaign}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-[10px] text-[#606060] italic">Aucune campagne</span>
+                                )}
                               </div>
-                              <div className="mt-2 flex items-center gap-1.5 text-[10px] text-[#667eea]">
+                              <div className="mt-2 flex items-center gap-1.5 text-[10px] text-[#0040ff]">
                                 <ExternalLink className="h-3 w-3" />
                                 <span>https://attack.mitre.org/techniques/{tech.id.replace('.', '/')}/</span>
                               </div>

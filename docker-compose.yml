@@ -1,15 +1,18 @@
 networks:
   backend_net:
     driver: bridge
-    internal: false  # permet l'accès host pour l'API
+    internal: false  # permet l'accès host pour l'API via le gateway
   frontend_net:
     driver: bridge
     internal: false
   mongo_net:
     driver: bridge
-    internal: true   # isolé du host, seul le backend y accède
+    internal: true   # isolé du host, seul le dashboard-service y accède
 
 services:
+  # ============================================================
+  # MongoDB — persistance pour le dashboard-service
+  # ============================================================
   mongo:
     image: mongo:7
     container_name: network_lab_mongo
@@ -18,8 +21,7 @@ services:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-admin}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-change_me}
       MONGO_INITDB_DATABASE: ${MONGO_INITDB_DATABASE:-network_lab}
-    ports:
-      - "${MONGO_PORT:-27017}:27017"
+    # port 27017 interne uniquement (mongo_net est internal:true)
     volumes:
       - mongo_data:/data/db
       - ./mongo/init:/docker-entrypoint-initdb.d:ro
@@ -31,99 +33,324 @@ services:
       start_period: 20s
     networks:
       - mongo_net
-      - backend_net
     deploy:
       resources:
         limits:
           cpus: "0.5"
           memory: "512M"
 
-  backend:
+  # ============================================================
+  # Dashboard Service — campagnes, scopes, audit logs, config
+  # Dépend de MongoDB
+  # ============================================================
+  dashboard-service:
     build:
-      context: ./backend
+      context: ./backend/microservices/dashboard-service
       dockerfile: Dockerfile
-    container_name: network_lab_backend
+    container_name: network_lab_dashboard
+    restart: unless-stopped
     environment:
-      APP_ENV: ${APP_ENV:-development}
       MONGO_URI: ${MONGO_URI:-mongodb://admin:change_me@mongo:27017/network_lab?authSource=admin}
       ENABLE_PHASE2_AUTH_TESTS: ${ENABLE_PHASE2_AUTH_TESTS:-false}
       AUTHORIZED_TARGET_RANGES: ${AUTHORIZED_TARGET_RANGES:-127.0.0.0/8,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12}
       MAX_PORTS_PER_HOST: ${MAX_PORTS_PER_HOST:-100}
       MAX_CONCURRENT_SCANS: ${MAX_CONCURRENT_SCANS:-5}
       SCAN_TIMEOUT_SECONDS: ${SCAN_TIMEOUT_SECONDS:-5}
-      AUTH_TEST_MAX_ATTEMPTS: ${AUTH_TEST_MAX_ATTEMPTS:-3}
-      AUTH_TEST_DELAY_MS: ${AUTH_TEST_DELAY_MS:-1000}
-      MSF_HOST: ${MSF_HOST:-metasploit}
-      MSF_PORT: ${MSF_PORT:-55553}
-      MSF_GRPC_PASSWORD: ${MSF_GRPC_PASSWORD:-msf_password}
-      MSF_GRPC_SSL: ${MSF_GRPC_SSL:-true}
-    ports:
-      - "${BACKEND_PORT:-8000}:8000"
     depends_on:
       mongo:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8007/health', timeout=5)"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 20s
     networks:
       - backend_net
-      - frontend_net
-    restart: unless-stopped
+      - mongo_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     deploy:
       resources:
         limits:
           cpus: "0.5"
           memory: "512M"
+
+  # ============================================================
+  # Network Scanner — nmap + IP recon (GeoIP, DNS, WHOIS)
+  # Nécessite NET_RAW pour les SYN scans
+  # ============================================================
+  network-scanner:
+    build:
+      context: ./backend/microservices/network-scanner
+      dockerfile: Dockerfile
+    container_name: network_lab_network_scanner
+    restart: unless-stopped
+    environment:
+      AUTHORIZED_TARGET_RANGES: ${AUTHORIZED_TARGET_RANGES:-127.0.0.0/8,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12}
+      ABUSEIPDB_API_KEY: ${ABUSEIPDB_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend_net
     cap_drop:
       - ALL
     cap_add:
       - NET_RAW          # requis pour nmap SYN scan (-sS)
     security_opt:
       - no-new-privileges:true
-
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    container_name: network_lab_frontend
-    environment:
-      # VITE_API_URL : URL du backend accessible depuis le NAVIGATEUR.
-      # En local : http://localhost:<BACKEND_PORT> (le navigateur résout localhost).
-      # En production : remplacer par le nom de domaine/IP public du backend.
-      VITE_API_URL: http://localhost:${BACKEND_PORT:-8000}
-    ports:
-      - "${FRONTEND_PORT:-3000}:3000"
-    depends_on:
-      backend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000"]   # 0.0.0.0 n'est pas une adresse de connexion
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    networks:
-      - frontend_net
-    restart: unless-stopped
     deploy:
       resources:
         limits:
           cpus: "0.5"
           memory: "512M"
+
+  # ============================================================
+  # Vulnerability Scanner — CVE lookup + MITRE ATT&CK mapping
+  # ============================================================
+  vuln-scanner:
+    build:
+      context: ./backend/microservices/vuln-scanner
+      dockerfile: Dockerfile
+    container_name: network_lab_vuln_scanner
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend_net
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "512M"
 
-  # --- Metasploit Framework (msfrpc daemon) ---
+  # ============================================================
+  # Brute-force Scanner — SSH/FTP/HTTP auth testing
+  # ============================================================
+  bruteforce-scanner:
+    build:
+      context: ./backend/microservices/bruteforce-scanner
+      dockerfile: Dockerfile
+    container_name: network_lab_bruteforce
+    restart: unless-stopped
+    environment:
+      AUTHORIZED_TARGET_RANGES: ${AUTHORIZED_TARGET_RANGES:-127.0.0.0/8,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12}
+      AUTH_TEST_MAX_ATTEMPTS: ${AUTH_TEST_MAX_ATTEMPTS:-3}
+      AUTH_TEST_DELAY_MS: ${AUTH_TEST_DELAY_MS:-1000}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "512M"
+
+  # ============================================================
+  # Wi-Fi Scanner — wireless + ARP scan
+  # Nécessite network_mode host + root pour accéder aux
+  # interfaces Wi-Fi réelles de la machine hôte (iwlist scan).
+  # ============================================================
+  wifi-scanner:
+    build:
+      context: ./backend/microservices/wifi-scanner
+      dockerfile: Dockerfile
+    container_name: network_lab_wifi_scanner
+    restart: unless-stopped
+    network_mode: host
+    user: root
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8004/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "512M"
+
+  # ============================================================
+  # Metasploit Service — passerelle vers msfrpc
+  # ============================================================
+  msf-service:
+    build:
+      context: ./backend/microservices/msf-service
+      dockerfile: Dockerfile
+    container_name: network_lab_msf_service
+    restart: unless-stopped
+    environment:
+      MSF_HOST: ${MSF_HOST:-metasploit}
+      MSF_PORT: ${MSF_PORT:-55553}
+      MSF_GRPC_PASSWORD: ${MSF_GRPC_PASSWORD:-msf_password}
+      MSF_GRPC_SSL: ${MSF_GRPC_SSL:-true}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8005/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "512M"
+
+  # ============================================================
+  # SQLMap Service — injection SQL automatisée
+  # ============================================================
+  sqlmap-service:
+    build:
+      context: ./backend/microservices/sqlmap-service
+      dockerfile: Dockerfile
+    container_name: network_lab_sqlmap
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8006/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - backend_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "512M"
+
+  # ============================================================
+  # API Gateway — point d'entrée unique pour le frontend
+  # Route vers tous les microservices. Dernier à démarrer.
+  # ============================================================
+  gateway:
+    build:
+      context: ./backend/microservices/gateway
+      dockerfile: Dockerfile
+    container_name: network_lab_gateway
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    environment:
+      AUTHORIZED_TARGET_RANGES: ${AUTHORIZED_TARGET_RANGES:-127.0.0.0/8,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12}
+    depends_on:
+      network-scanner:
+        condition: service_healthy
+      vuln-scanner:
+        condition: service_healthy
+      bruteforce-scanner:
+        condition: service_healthy
+      wifi-scanner:
+        condition: service_healthy
+      msf-service:
+        condition: service_healthy
+      sqlmap-service:
+        condition: service_healthy
+      dashboard-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - backend_net
+      - frontend_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "512M"
+
+  # ============================================================
+  # Frontend — React Vite (port 3000)
+  # ============================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: network_lab_frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: http://localhost:${BACKEND_PORT:-8000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks:
+      - frontend_net
+    depends_on:
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "512M"
+
+  # ============================================================
+  # Metasploit Framework (msfrpc daemon) — profil "full"
+  # ============================================================
   metasploit:
     image: metasploitframework/metasploit-framework:latest
     container_name: network_lab_msf
     profiles:
       - full
+    restart: unless-stopped
     environment:
       MSF_GRPC_PASSWORD: ${MSF_GRPC_PASSWORD:-msf_password}
     ports:
@@ -133,7 +360,6 @@ services:
              msfrpcd -P ${MSF_GRPC_PASSWORD:-msf_password} -f -a 0.0.0.0"
     networks:
       - backend_net
-    restart: unless-stopped
     deploy:
       resources:
         limits:
@@ -145,7 +371,9 @@ services:
     security_opt:
       - seccomp:unconfined
 
-  # --- SQLi Lab (ACME Store vulnérable) ---
+  # ============================================================
+  # SQLi Lab — base de données MySQL
+  # ============================================================
   sqli-lab-db:
     image: mysql:8.0
     container_name: sqli_lab_db
@@ -174,6 +402,9 @@ services:
           cpus: "1.0"
           memory: "512M"
 
+  # ============================================================
+  # SQLi Lab — application web vulnérable (port 8081)
+  # ============================================================
   sqli-lab-web:
     build:
       context: ./sqli-lab

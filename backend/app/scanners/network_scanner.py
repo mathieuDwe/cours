@@ -135,8 +135,14 @@ async def run_nmap_scan(
         return "-sS" in cmd_list
 
     def _replace_syn_with_connect(cmd_list: list[str]) -> list[str]:
-        """Remplace -sS par -sT (TCP connect scan) dans la commande."""
-        return ["-sT" if arg == "-sS" else arg for arg in cmd_list]
+        """Remplace -sS par -sT (TCP connect scan) et supprime les flags nécessitant root."""
+        skip = {"--traceroute", "--osscan-guess"}
+        result = []
+        for arg in cmd_list:
+            if arg in skip:
+                continue
+            result.append("-sT" if arg == "-sS" else arg)
+        return result
 
     async def _run_nmap(cmd: list[str], retry_as_connect: bool = True) -> dict[str, Any]:
         """Exécute nmap et retourne les résultats. Si le scan SYN échoue

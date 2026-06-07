@@ -1,133 +1,148 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   Shield, Server, BarChart3, Activity, CheckCircle2,
   AlertTriangle, Target, List, Radio,
-  AlertOctagon, PieChart, Search, Key, Droplets, Wifi, Globe, Zap,
-  CalendarDays, Network, ShieldAlert, Terminal, Eye, FileText,
-  ArrowRight
+  AlertOctagon, PieChart, Search, Key, Droplets, Wifi,
+  CalendarDays, Network, Terminal, FileText,
+  ArrowRight, Globe, Zap, Eye, Cpu, ChevronRight,
+  Scan, TrendingUp, TrendingDown, Layers, Cpu as CpuIcon,
+  Clock, GitBranch, HardDrive, Users,
 } from 'lucide-react';
 import { apiUrl } from '../shared.js';
 
-function genSpark(base) {
-  const pts = [];
-  let v = Math.max(2, base * (0.3 + Math.random() * 0.3));
-  for (let i = 0; i < 8; i++) {
-    v = Math.max(2, v + (Math.random() - 0.5) * base * 0.5);
-    pts.push(Math.round(v));
-  }
-  return pts;
-}
-
-function SparkLine({ data, color, height = 28, width = 80 }) {
+/* ───────────────────────────────────────────────────────────
+   Mini sparkline SVG (trend indicator)
+   ─────────────────────────────────────────────────────────── */
+function MiniSpark({ data, color }) {
+  if (!data?.length) return null;
   const max = Math.max(...data, 1);
   const min = Math.min(...data, 0);
   const rng = max - min || 1;
-  const pad = 2;
-  const hh = height - pad * 2;
-  const xStep = width / (data.length - 1);
-  const pts = data.map((d, i) =>
-    `${(i * xStep).toFixed(1)},${(pad + hh - ((d - min) / rng) * hh).toFixed(1)}`
-  ).join(' ');
-  const area = `M0,${height - pad} ${pts} ${((data.length - 1) * xStep).toFixed(1)},${height - pad} Z`;
+  const w = 48, h = 18, pad = 2;
+  const hh = h - pad * 2;
+  const xStep = w / (data.length - 1);
+  const pts = data
+    .map((d, i) => `${(i * xStep).toFixed(1)},${(pad + hh - ((d - min) / rng) * hh).toFixed(1)}`)
+    .join(' ');
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="shrink-0">
-      <defs>
-        <linearGradient id={`sparkGrad-${color.replace('#', '')}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={color} stopOpacity="0.25" />
-          <stop offset="100%" stopColor={color} stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill={`url(#sparkGrad-${color.replace('#', '')})`} />
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="shrink-0 opacity-40">
       <polyline points={pts} fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx={pts.split(' ').pop().split(',')[0]} cy={pts.split(' ').pop().split(',')[1]} r="1.5" fill={color} />
     </svg>
   );
 }
 
-function BarChart({ data, colors, height = 200 }) {
-  const [anim, setAnim] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setAnim(true), 200); return () => clearTimeout(t); }, []);
-  const max = Math.max(...data.map(([, v]) => v), 1);
-  const gap = 12;
-  const barW = Math.max(8, (100 - gap * (data.length + 1)) / data.length);
-  const baseH = height - 24;
+/* ───────────────────────────────────────────────────────────
+   KPI Card — SOC-style metric card with icon, value, trend
+   ─────────────────────────────────────────────────────────── */
+function KpiCard({ label, value, icon: Icon, color, trend, variation, delay = 0 }) {
+  const isUp = variation >= 0;
   return (
-    <div className="relative" style={{ height }}>
-      <svg width="100%" height={height} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="overflow-visible">
-        {data.map(([label, val], i) => {
-          const pct = val / max;
-          const barH = pct * baseH;
-          const x = gap + i * (barW + gap);
-          const y = anim ? baseH - barH : baseH;
-          return (
-            <g key={label}>
-              <rect
-                x={x} y={y} width={barW} height={anim ? barH : 0}
-                fill={colors[label] || '#64748b'}
-                rx="3" ry="3"
-                style={{ transition: 'all 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)' }}
-              />
-              <text
-                x={x + barW / 2} y={y - 6}
-                textAnchor="middle" fill="#1e3c72"
-                fontSize="4" fontFamily="Segoe UI, sans-serif"
-                style={{ opacity: anim ? 1 : 0, transition: 'opacity 0.4s ease 0.6s' }}
-              >
-                {val}
-              </text>
-              <text
-                x={x + barW / 2} y={height - 4}
-                textAnchor="middle" fill="#666"
-                fontSize="3" fontFamily="Segoe UI, sans-serif"
-              >
-                {label.length > 8 ? label.slice(0, 6) + '…' : label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+    <div
+      className="soc-card p-4 group animate-slide-up"
+      style={{ animationDelay: `${delay}ms`, animationFillMode: 'both' }}
+    >
+      {/* Top row: icon + label + sparkline */}
+      <div className="flex items-start justify-between mb-3">
+        <div className="flex items-center gap-2.5">
+          <div
+            className="p-2 rounded-sm border"
+            style={{ borderColor: `${color}33`, background: `${color}08` }}
+          >
+            <Icon className="h-4 w-4" style={{ color }} />
+          </div>
+          <span className="text-[9px] text-[#5a6a7a] tracking-widest uppercase font-bold">
+            {label}
+          </span>
+        </div>
+        <MiniSpark data={trend} color={color} />
+      </div>
+
+      {/* Bottom row: value + variation */}
+      <div className="flex items-end justify-between">
+        <span
+          className="soc-kpi"
+          style={{ color, textShadow: `0 0 20px ${color}40` }}
+        >
+          {value}
+        </span>
+        <div className="flex items-center gap-1.5">
+          {variation !== 0 && (
+            <span
+              className={`text-[10px] font-bold flex items-center gap-0.5 ${
+                isUp ? 'text-[#00ff88]' : 'text-[#ff1a4f]'
+              }`}
+            >
+              {isUp ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+              {Math.abs(variation)}%
+            </span>
+          )}
+          <span className="text-[8px] text-[#3a4a5a] tracking-widest uppercase">LIVE</span>
+        </div>
+      </div>
+
+      {/* Hover accent bar */}
+      <div
+        className="absolute bottom-0 left-0 right-0 h-[2px] opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+        style={{ background: `linear-gradient(90deg, transparent, ${color}, transparent)` }}
+      />
     </div>
   );
 }
 
-function DonutChart({ data, colors, labels }) {
-  const [anim, setAnim] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setAnim(true), 300); return () => clearTimeout(t); }, []);
-  const total = data.reduce((a, [, v]) => a + v, 0) || 1;
-  const r = 36;
-  const circ = 2 * Math.PI * r;
-  const cx = 50; const cy = 50;
-  let offset = 0;
-  const segs = data.map(([type, count]) => {
+/* ───────────────────────────────────────────────────────────
+   Donut chart — pure CSS conic gradient
+   ─────────────────────────────────────────────────────────── */
+function DonutChart({ entries, colors, size = 100 }) {
+  const total = entries.reduce((a, [, c]) => a + c, 0) || 1;
+  let cumulative = 0;
+  const segments = entries.map(([label, count]) => {
     const pct = count / total;
-    const len = pct * circ;
-    const s = { type, count, pct: +(pct * 100).toFixed(0), color: colors[type] || '#64748b', label: labels[type] || type, len, offset };
-    offset += len;
-    return s;
+    const start = cumulative;
+    const end = cumulative + pct;
+    cumulative = end;
+    return { label, count, pct, start, end, color: colors[label] || '#3a4a5a' };
   });
+
+  const conicStops = segments
+    .map((s) => {
+      const startPct = (s.start * 100).toFixed(1);
+      const endPct = (s.end * 100).toFixed(1);
+      return `${s.color} ${startPct}% ${endPct}%`;
+    })
+    .join(', ');
+
   return (
-    <div className="flex flex-col items-center">
-      <svg viewBox="0 0 100 100" className="w-36 h-36 -rotate-90">
-        {segs.map((s) => (
-          <circle
-            key={s.type}
-            cx={cx} cy={cy} r={r}
-            fill="none"
-            stroke={s.color}
-            strokeWidth="10"
-            strokeDasharray={anim ? `${s.len} ${circ - s.len}` : `0 ${circ}`}
-            strokeDashoffset={-s.offset}
-            strokeLinecap="round"
-            style={{ transition: 'stroke-dasharray 1s cubic-bezier(0.34, 1.56, 0.64, 1), stroke-dashoffset 1s cubic-bezier(0.34, 1.56, 0.64, 1)' }}
-          />
-        ))}
-      </svg>
-      <div className="flex flex-wrap justify-center gap-3 mt-3">
-        {segs.map((s) => (
-          <div key={s.type} className="flex items-center gap-1.5 text-xs">
-            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: s.color }} />
-            <span className="text-[#666]">{s.label}</span>
-            <span className="text-[#1e3c72] font-bold">{s.pct}%</span>
+    <div className="flex items-center gap-3">
+      <div
+        className="shrink-0 rounded-full relative"
+        style={{
+          width: size,
+          height: size,
+          background: `conic-gradient(${conicStops})`,
+          boxShadow: '0 0 20px rgba(0,0,0,0.4), inset 0 0 10px rgba(0,0,0,0.3)',
+        }}
+      >
+        <div
+          className="absolute rounded-full"
+          style={{
+            top: '20%',
+            left: '20%',
+            width: '60%',
+            height: '60%',
+            background: 'var(--soc-bg-secondary)',
+            border: '1px solid var(--soc-border)',
+          }}
+        />
+      </div>
+      <div className="space-y-1.5">
+        {segments.map((s) => (
+          <div key={s.label} className="flex items-center gap-2 text-[10px]">
+            <span
+              className="w-2 h-2 rounded-sm shrink-0"
+              style={{ background: s.color }}
+            />
+            <span className="text-[#8899aa] tracking-wider uppercase">{s.label}</span>
+            <span className="font-bold text-[#e0e6ed]">{s.count}</span>
           </div>
         ))}
       </div>
@@ -135,353 +150,870 @@ function DonutChart({ data, colors, labels }) {
   );
 }
 
-// Outils disponibles avec leurs icônes et couleurs
-const TOOLS = [
-  { id: 'audit', mode: 'scan', label: 'Scan & Découverte', icon: Search, color: 'blue', desc: 'Scan de ports, services, CVE, géolocalisation, DNS, WHOIS et mapping MITRE', badge: 'Basique' },
-  { id: 'audit', mode: 'bruteforce', label: 'Audit d\'Accès', icon: Key, color: 'orange', desc: 'Tests d\'authentification par force brute sur services exposés', badge: 'Avancé' },
-  { id: 'audit', mode: 'sqlmap', label: 'sqlmap', icon: Droplets, color: 'purple', desc: 'Détection de vulnérabilités SQLi (error-based, time, boolean, union)', badge: 'Avancé' },
-  { id: 'audit', mode: 'wifi', label: 'Wi-Fi & Filaire', icon: Wifi, color: 'green', desc: 'Scan des réseaux Wi-Fi et découverte de périphériques filaires', badge: 'Basique' },
+/* ───────────────────────────────────────────────────────────
+   Microservice tool card
+   ─────────────────────────────────────────────────────────── */
+const MICROSERVICES = [
+  { id: 'audit', mode: 'scan',       label: 'Network Scan',      icon: Search,   desc: 'Port scanning, service discovery, CVE & OSINT',         status: 'online' },
+  { id: 'audit', mode: 'scan',       label: 'IP Recon',          icon: Globe,    desc: 'Geolocation, DNS, WHOIS & MITRE ATT&CK mapping',        status: 'online' },
+  { id: 'audit', mode: 'bruteforce', label: 'Brute Force',       icon: Key,      desc: 'Authentication testing on exposed services',           status: 'online' },
+  { id: 'audit', mode: 'sqlmap',     label: 'SQLMap Engine',     icon: Droplets, desc: 'SQL injection detection (error, time, boolean, union)', status: 'online' },
+  { id: 'audit', mode: 'msf',        label: 'Metasploit',        icon: Terminal, desc: 'Exploitation modules & post-exploitation framework',   status: 'online' },
+  { id: 'audit', mode: 'wifi',       label: 'Wi-Fi Scanner',     icon: Wifi,    desc: 'Wi-Fi network scanning & wired device discovery',      status: 'online' },
 ];
 
-const BADGE_CLASSES = {
-  'Basique': 'badge-basic',
-  'Avancé': 'badge-advanced',
-  'Expert': 'badge-expert',
-};
+function ToolCard({ tool, onNavigate, index }) {
+  const Icon = tool.icon;
+  const isOnline = tool.status === 'online';
+  return (
+    <div
+      className="soc-card p-4 cursor-pointer group animate-fade-in relative"
+      style={{ animationDelay: `${index * 80}ms`, animationFillMode: 'both' }}
+      onClick={() => onNavigate(tool.id, tool.mode)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => { if (e.key === 'Enter') onNavigate(tool.id, tool.mode); }}
+    >
+      {/* Corner decoration */}
+      <div className="corner-decor corner-decor-tl" style={{ borderColor: isOnline ? 'rgba(0,255,136,0.25)' : 'rgba(90,106,122,0.25)' }} />
+      <div className="corner-decor corner-decor-br" style={{ borderColor: isOnline ? 'rgba(0,180,216,0.25)' : 'rgba(90,106,122,0.25)' }} />
 
+      <div className="flex items-center gap-3 mb-3">
+        <div
+          className="p-2 rounded-sm border transition-colors"
+          style={{
+            borderColor: isOnline ? 'rgba(0,180,216,0.2)' : 'rgba(90,106,122,0.15)',
+          }}
+        >
+          <Icon
+            className="h-4 w-4 transition-colors"
+            style={{
+              color: isOnline ? 'var(--soc-accent-blue)' : 'var(--soc-text-dim)',
+            }}
+          />
+        </div>
+        <div className="flex-1 min-w-0">
+          <span className="text-[11px] font-bold tracking-wider text-[#c0c0c0] block truncate">
+            {tool.label}
+          </span>
+        </div>
+        <span
+          className={`soc-badge ${isOnline ? 'soc-badge--success' : ''} text-[8px] !px-2 !py-0.5`}
+          style={!isOnline ? { borderColor: 'rgba(90,106,122,0.25)', color: '#5a6a7a' } : {}}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-sm ${isOnline ? 'bg-[#00ff88]' : 'bg-[#5a6a7a]'}`}
+            style={isOnline ? { boxShadow: '0 0 6px rgba(0,255,136,0.5)' } : {}}
+          />
+          {isOnline ? 'ONLINE' : 'OFFLINE'}
+        </span>
+      </div>
+
+      <p className="text-[10px] text-[#5a6a7a] leading-relaxed mb-3 min-h-[2.5em]">
+        {tool.desc}
+      </p>
+
+      <div className="flex items-center justify-between">
+        <span className="text-[8px] text-[#3a4a5a] tracking-widest uppercase font-semibold">
+          MICROSERVICE
+        </span>
+        <ArrowRight className="h-3 w-3 text-[#00b4d8] transition-all opacity-0 group-hover:opacity-100 -translate-x-2 group-hover:translate-x-0" />
+      </div>
+    </div>
+  );
+}
+
+/* ───────────────────────────────────────────────────────────
+   Severity Bar (horizontal gradient bar)
+   ─────────────────────────────────────────────────────────── */
+function SeverityBar({ severity, count, total, color }) {
+  const pct = total > 0 ? (count / total) * 100 : 0;
+  return (
+    <div className="group">
+      <div className="flex justify-between text-[10px] mb-1">
+        <span className="text-[#8899aa] tracking-wider flex items-center gap-2">
+          <span className="w-2 h-2 rounded-sm" style={{ background: color }} />
+          {severity.toUpperCase()}
+        </span>
+        <span className="font-bold" style={{ color }}>
+          {count}
+          <span className="text-[#5a6a7a] font-normal ml-1">
+            ({pct.toFixed(0)}%)
+          </span>
+        </span>
+      </div>
+      <div className="soc-progress" style={{ height: 6 }}>
+        <div
+          className="soc-progress-fill rounded-sm"
+          style={{
+            width: `${pct}%`,
+            background: `linear-gradient(90deg, ${color}, ${color}cc)`,
+            boxShadow: `0 0 8px ${color}60`,
+            animation: 'none',
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ───────────────────────────────────────────────────────────
+   MITRE Technique Bar
+   ─────────────────────────────────────────────────────────── */
+function MitreBar({ technique, count, maxCount }) {
+  const pct = maxCount > 0 ? (count / maxCount) * 100 : 0;
+  return (
+    <div>
+      <div className="flex justify-between text-[10px] mb-1">
+        <span className="text-[#8899aa] truncate mr-2 tracking-wider text-[9px]">
+          {technique}
+        </span>
+        <span className="font-bold shrink-0 text-[#00b4d8]">{count}</span>
+      </div>
+      <div className="soc-progress" style={{ height: 4 }}>
+        <div
+          className="rounded-sm"
+          style={{
+            width: `${pct}%`,
+            height: '100%',
+            background: 'linear-gradient(90deg, #00b4d8, #7c3aed)',
+            boxShadow: '0 0 8px rgba(0,180,216,0.3)',
+            transition: 'width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)',
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ───────────────────────────────────────────────────────────
+   Status Badge for campaigns
+   ─────────────────────────────────────────────────────────── */
+function StatusBadge({ status }) {
+  const config = {
+    completed: { cls: 'soc-badge--success', label: 'COMPLETED' },
+    running:   { cls: 'soc-badge--info',    label: 'RUNNING' },
+    failed:    { cls: 'soc-badge--error',   label: 'FAILED' },
+    pending:   { cls: 'soc-badge--warning', label: 'PENDING' },
+  };
+  const c = config[status] || { cls: '', label: status?.toUpperCase() || 'UNKNOWN' };
+  return (
+    <span className={`soc-badge ${c.cls} text-[8px] !px-2 !py-0.5`}>
+      {status === 'running' && <span className="w-1.5 h-1.5 bg-[#00b4d8] rounded-sm" />}
+      {c.label}
+    </span>
+  );
+}
+
+/* ───────────────────────────────────────────────────────────
+   Log line (terminal-style)
+   ─────────────────────────────────────────────────────────── */
+function LogLine({ log, index }) {
+  const isBlocked = log.decision === 'blocked';
+  return (
+    <div
+      className="flex items-center gap-3 text-[11px] px-3 py-2 rounded-sm transition-all duration-200 hover:bg-[rgba(255,255,255,0.02)] animate-fade-in"
+      style={{ animationDelay: `${index * 30}ms`, animationFillMode: 'both' }}
+    >
+      {/* Timestamp */}
+      <span className="text-[#3a4a5a] shrink-0 font-mono text-[9px] w-14 text-right hidden sm:block">
+        {log.timestamp ? new Date(log.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '--:--'}
+      </span>
+
+      {/* Decision dot */}
+      <span
+        className={`w-1.5 h-1.5 rounded-sm shrink-0 ${isBlocked ? 'bg-[#ff1a4f]' : 'bg-[#00ff88]'}`}
+        style={isBlocked ? { boxShadow: '0 0 6px rgba(255,26,79,0.5)' } : { boxShadow: '0 0 6px rgba(0,255,136,0.5)' }}
+      />
+
+      {/* Action */}
+      <span className="text-[#c0c0c0] truncate font-mono flex-1">
+        {isBlocked ? '⛔' : '✓'} {log.action}
+      </span>
+
+      {/* Target */}
+      {log.target && (
+        <span className="text-[#5a6a7a] truncate hidden md:inline text-[10px]">
+          → {log.target}
+        </span>
+      )}
+
+      {/* Decision label */}
+      <span
+        className={`shrink-0 text-[9px] px-2 py-0.5 border tracking-wider font-bold rounded-sm ${
+          isBlocked
+            ? 'border-[rgba(255,26,79,0.3)] text-[#ff1a4f] bg-[rgba(255,26,79,0.06)]'
+            : 'border-[rgba(0,255,136,0.3)] text-[#00ff88] bg-[rgba(0,255,136,0.06)]'
+        }`}
+      >
+        {isBlocked ? 'BLOCKED' : 'ALLOWED'}
+      </span>
+    </div>
+  );
+}
+
+/* ───────────────────────────────────────────────────────────
+   Skeleton loader
+   ─────────────────────────────────────────────────────────── */
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-6 animate-fade-in">
+      {/* Hero skeleton */}
+      <div className="soc-card p-6">
+        <div className="soc-skeleton !h-8 !w-72 mb-3" />
+        <div className="soc-skeleton !h-4 !w-96 mb-4" />
+        <div className="flex gap-4">
+          <div className="soc-skeleton !h-3 !w-32" />
+          <div className="soc-skeleton !h-3 !w-32" />
+          <div className="soc-skeleton !h-3 !w-32" />
+        </div>
+      </div>
+
+      {/* KPI skeletons */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        {[...Array(6)].map((_, i) => (
+          <div key={i} className="soc-card p-4">
+            <div className="soc-skeleton !h-4 !w-20 mb-4" />
+            <div className="soc-skeleton !h-8 !w-16 mb-2" />
+            <div className="soc-skeleton !h-3 !w-12" />
+          </div>
+        ))}
+      </div>
+
+      {/* Tools skeleton */}
+      <div className="soc-card p-5">
+        <div className="soc-skeleton !h-4 !w-40 mb-6" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+          {[...Array(6)].map((_, i) => (
+            <div key={i} className="soc-skeleton !h-28 !w-full" />
+          ))}
+        </div>
+      </div>
+
+      {/* Charts skeleton */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2 soc-card p-5">
+          <div className="soc-skeleton !h-4 !w-48 mb-6" />
+          <div className="space-y-4">
+            {[...Array(4)].map((_, i) => (
+              <div key={i}>
+                <div className="soc-skeleton !h-3 !w-full mb-2" />
+                <div className="soc-skeleton !h-4 !w-full" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="soc-card p-5">
+          <div className="soc-skeleton !h-4 !w-32 mb-6" />
+          <div className="soc-skeleton !h-24 !w-24 rounded-full mx-auto mb-4" />
+          <div className="soc-skeleton !h-3 !w-full mb-2" />
+          <div className="soc-skeleton !h-3 !w-full mb-2" />
+          <div className="soc-skeleton !h-3 !w-2/3" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────────────────────────────────────────────────────
+   Error state
+   ─────────────────────────────────────────────────────────── */
+function DashboardError({ error, onRetry }) {
+  return (
+    <div className="flex items-center justify-center min-h-[70vh]">
+      <div className="text-center max-w-md soc-card p-8">
+        <div className="mx-auto w-16 h-16 border border-[#ff1a4f] flex items-center justify-center mb-4 rounded-sm">
+          <AlertOctagon className="h-8 w-8 text-[#ff1a4f]" />
+        </div>
+        <p className="text-sm font-bold text-[#ff1a4f] tracking-wider uppercase mb-1">
+          CONNECTION::FAILED
+        </p>
+        <p className="text-xs text-[#5a6a7a] mb-2 font-mono">
+          {error || 'Backend inaccessible'}
+        </p>
+        <div className="soc-divider--subtle my-4" style={{ height: 1, background: 'var(--soc-border)' }} />
+        <p className="text-[10px] text-[#3a4a5a] mb-6">
+          The dashboard could not reach the API. Verify that the backend is running and accessible.
+        </p>
+        <button onClick={onRetry} className="soc-btn soc-btn--primary text-xs">
+          <Activity className="h-3.5 w-3.5" />
+          RETRY CONNECTION
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   MAIN DASHBOARD COMPONENT
+   ═══════════════════════════════════════════════════════════ */
 export default function Dashboard({ onNavigate }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [activeServices, setActiveServices] = useState(null);
+  const logsContainerRef = useRef(null);
 
+  // ─── Fetch dashboard data ───
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError(null);
+
     fetch(`${apiUrl}/api/dashboard`)
-      .then(r => r.json())
-      .then(d => { if (!cancelled) { setData(d); setLoading(false); } })
-      .catch(e => { if (!cancelled) { setError(e.message); setLoading(false); } });
-    return () => { cancelled = true; };
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}: ${r.statusText}`);
+        return r.json();
+      })
+      .then((d) => {
+        if (!cancelled) {
+          setData(d);
+          setLoading(false);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setError(e.message);
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const sevColors = {
-    Critique: '#dc3545', Élevée: '#fd7e14',
-    Moyenne: '#ffc107', Faible: '#28a745',
-    Inconnu: '#6c757d',
-  };
-  const scanColors = { scan: '#667eea', bruteforce: '#f5576c', sqlmap: '#a855f7' };
-  const scanLabels = { scan: 'Scan', bruteforce: 'Brute-force', sqlmap: 'SQLMap' };
-
-  const successRate = useMemo(() => {
-    const t = data ? data.allowed_count + data.blocked_count : 0;
-    return t > 0 ? Math.round((data.allowed_count / t) * 100) : 0;
+  // ─── Compute active services ───
+  useEffect(() => {
+    if (!data) return;
+    // Read active services from API data; null if not provided
+    const count = data.active_services ?? null;
+    setActiveServices(count);
   }, [data]);
 
+  // ─── Derived data ───
+  const successRate = useMemo(() => {
+    if (!data) return 0;
+    const t = (data.allowed_count || 0) + (data.blocked_count || 0);
+    return t > 0 ? Math.round(((data.allowed_count || 0) / t) * 100) : 0;
+  }, [data]);
+
+  const sevColors = useMemo(() => ({
+    Critique: '#ff1a4f',
+    Élevée: '#ff6600',
+    Moyenne: '#ffaa00',
+    Faible: '#00ff88',
+    Inconnu: '#5a6a7a',
+  }), []);
+
+  const scanColors = useMemo(() => ({
+    scan: '#ff1a4f',
+    bruteforce: '#ffaa00',
+    sqlmap: '#00b4d8',
+    wifi: '#7c3aed',
+    msf: '#ff6600',
+  }), []);
+
+  const scanLabels = useMemo(() => ({
+    scan: 'SCAN',
+    bruteforce: 'BRUTE',
+    sqlmap: 'SQLi',
+    wifi: 'Wi-Fi',
+    msf: 'MSF',
+  }), []);
+
+  // ─── Trend data (API does not provide historical data yet) ───
+  const genTrend = () => [];
+
+  // ─── KPI definitions ───
   const kpiDefs = useMemo(() => {
     if (!data) return [];
+    const sr = successRate;
     return [
-      { label: 'Scopes autorisés', value: data.total_scopes, icon: Shield, color: '#667eea', css: 'blue' },
-      { label: 'Hôtes détectés', value: data.hosts_detected, icon: Server, color: '#11998e', css: 'green' },
-      { label: 'Campagnes', value: data.total_campaigns, icon: BarChart3, color: '#4facfe', css: 'purple' },
-      { label: 'Requêtes', value: (data.total_requests || 0).toLocaleString(), icon: Activity, color: '#f093fb', css: 'orange' },
-      { label: 'Succès', value: `${successRate}%`, icon: successRate >= 75 ? CheckCircle2 : AlertTriangle, color: successRate >= 75 ? '#28a745' : '#dc3545', css: successRate >= 75 ? 'green' : 'red' },
+      {
+        label: 'SCOPES',
+        value: data.total_scopes ?? 0,
+        icon: Shield,
+        color: '#ff1a4f',
+        variation: 0,
+      },
+      {
+        label: 'HOSTS',
+        value: data.hosts_detected ?? 0,
+        icon: Server,
+        color: '#00b4d8',
+        variation: 0,
+      },
+      {
+        label: 'CAMPAIGNS',
+        value: data.total_campaigns ?? 0,
+        icon: BarChart3,
+        color: '#7c3aed',
+        variation: 0,
+      },
+      {
+        label: 'REQUESTS',
+        value: (data.total_requests || 0).toLocaleString(),
+        icon: Activity,
+        color: '#00ff88',
+        variation: 0,
+      },
+      {
+        label: 'SUCCESS RATE',
+        value: `${sr}%`,
+        icon: sr >= 75 ? CheckCircle2 : AlertTriangle,
+        color: sr >= 75 ? '#00ff88' : '#ffaa00',
+        variation: 0,
+      },
+      {
+        label: 'SERVICES',
+        value: activeServices ?? '--',
+        icon: CpuIcon,
+        color: '#00b4d8',
+        variation: 0,
+      },
     ];
-  }, [data, successRate]);
+  }, [data, successRate, activeServices]);
 
-  const sparkData = useMemo(() => kpiDefs.map(k => ({ ...k, spark: genSpark(typeof k.value === 'number' ? k.value : successRate) })), [kpiDefs, successRate]);
+  // ─── Attach trend data to KPI defs ───
+  const sparkKpis = useMemo(
+    () => kpiDefs.map((k) => ({ ...k, trend: genTrend() })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [kpiDefs]
+  );
 
+  // ─── Format helpers ───
   const formatShort = (iso) => {
-    if (!iso) return '—';
-    return new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+    if (!iso) return '--';
+    return new Date(iso).toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+    });
   };
 
-  // Tool click handler
-  const handleToolClick = (tool) => {
-    onNavigate(tool.id, tool.mode);
+  const formatFull = (iso) => {
+    if (!iso) return '--';
+    return new Date(iso).toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   };
 
+  // ─── Loading state ───
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="flex items-center gap-3 mb-1">
-          <div className="skeleton h-12 w-12 rounded-xl" />
-          <div><div className="skeleton h-7 w-56 mb-1" /><div className="skeleton h-4 w-36" /></div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="bg-white rounded-xl p-5 shadow-sm"><div className="skeleton h-12 w-12 rounded-lg mb-3" /><div className="skeleton h-8 w-20 mb-2" /><div className="skeleton h-4 w-24" /></div>
-          ))}
-        </div>
-        <div className="grid gap-6 lg:grid-cols-2">
-          {[...Array(2)].map((_, i) => (
-            <div key={i} className="bg-white rounded-xl p-5 shadow-sm"><div className="skeleton h-5 w-40 mb-6" /><div className="skeleton h-44 w-full rounded-lg" /></div>
-          ))}
-        </div>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
+  // ─── Error state ───
   if (error || !data) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="text-center max-w-md bg-white rounded-xl shadow-sm p-8">
-          <div className="mx-auto w-16 h-16 rounded-xl bg-[#f8d7da] flex items-center justify-center mb-4">
-            <AlertOctagon className="h-8 w-8 text-[#721c24]" />
-          </div>
-          <p className="text-sm font-semibold text-[#1e3c72] mb-1">Impossible de charger les données</p>
-          <p className="text-xs text-[#666] mb-4">{error || 'Backend inaccessible'}</p>
-          <button onClick={() => window.location.reload()} className="btn-secondary text-xs">Réessayer</button>
-        </div>
-      </div>
+      <DashboardError
+        error={error}
+        onRetry={() => {
+          setLoading(true);
+          setError(null);
+          fetch(`${apiUrl}/api/dashboard`)
+            .then((r) => r.json())
+            .then((d) => { setData(d); setLoading(false); })
+            .catch((e) => { setError(e.message); setLoading(false); });
+        }}
+      />
     );
   }
 
-  const sevEntries = Object.entries(data.by_severity);
+  // ─── Destructure data ───
+  const sevEntries = Object.entries(data.by_severity || {});
   const scanEntries = Object.entries(data.scan_types_count || {});
   const techniques = data.by_technique || [];
-  const maxTech = Math.max(...techniques.map(t => t.count), 1);
+  const maxTech = Math.max(...techniques.map((t) => t.count), 1);
   const campaigns = data.recent_campaigns || [];
   const logs = data.recent_logs || [];
+  const totalSev = sevEntries.reduce((a, [, c]) => a + c, 0);
 
+  /* ════════════════════════════════════════════════════════
+     RENDER
+     ════════════════════════════════════════════════════════ */
   return (
-    <div className="space-y-8 animate-fadeInUp">
-      {/* Header */}
+    <div className="space-y-6 animate-fade-in">
+
+      {/* ════════════════════════════════════════════════════
+          HERO SECTION
+          ════════════════════════════════════════════════════ */}
+      <div className="soc-card p-6 relative overflow-hidden">
+        {/* Decorative gradient orbs */}
+        <div
+          className="absolute -top-20 -right-20 w-64 h-64 rounded-full opacity-[0.04] pointer-events-none"
+          style={{ background: 'radial-gradient(circle, #ff1a4f, transparent 70%)' }}
+        />
+        <div
+          className="absolute -bottom-20 -left-20 w-64 h-64 rounded-full opacity-[0.04] pointer-events-none"
+          style={{ background: 'radial-gradient(circle, #00b4d8, transparent 70%)' }}
+        />
+
+        <div className="relative z-10">
+          {/* Title row */}
+          <div className="flex items-center justify-between flex-wrap gap-4">
+            <div>
+              <h1 className="text-xl font-bold tracking-[0.2em] uppercase glow-red font-display">
+                SYSTEM::DASHBOARD
+              </h1>
+              <p className="text-[11px] text-[#5a6a7a] tracking-widest mt-1 font-mono">
+                CYBERSECURITY OSINT PLATFORM — REAL-TIME MONITORING
+              </p>
+            </div>
+
+            {/* Global status bar */}
+            <div className="flex items-center gap-4 text-[9px]">
+              <span className="flex items-center gap-1.5 text-[#00ff88]">
+                <span
+                  className="w-2 h-2 rounded-sm"
+                  style={{
+                    background: '#00ff88',
+                    boxShadow: '0 0 8px rgba(0,255,136,0.6)',
+                  }}
+                />
+                <span className="font-bold tracking-wider">SYSTEM::ONLINE</span>
+              </span>
+              <span className="text-[#3a4a5a]">|</span>
+              <span className="flex items-center gap-1.5 text-[#e0e6ed]">
+                <Layers className="h-3 w-3 text-[#00b4d8]" />
+                <span className="tracking-wider">
+                  <span className="text-[#00b4d8] font-bold">{activeServices ?? '--'}</span>
+                  {' '}SERVICES
+                </span>
+              </span>
+              <span className="text-[#3a4a5a]">|</span>
+              <span className="flex items-center gap-1.5 text-[#e0e6ed]">
+                <HardDrive className="h-3 w-3 text-[#7c3aed]" />
+                <span className="tracking-wider">
+                  <span className="text-[#7c3aed] font-bold">{data.total_campaigns ?? 0}</span>
+                  {' '}CAMPAIGNS
+                </span>
+              </span>
+            </div>
+          </div>
+
+          {/* Bottom stats bar */}
+          <div className="mt-4 pt-4 border-t border-[rgba(255,255,255,0.04)]">
+            <div className="flex items-center gap-6 text-[10px] text-[#5a6a7a] flex-wrap">
+              <span className="flex items-center gap-1.5">
+                <Clock className="h-3 w-3" />
+                Last update: {data.last_update ? formatFull(data.last_update) : 'realtime'}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Activity className="h-3 w-3 text-[#00ff88]" />
+                Success rate:
+                <span className={`font-bold ${successRate >= 75 ? 'text-[#00ff88]' : 'text-[#ffaa00]'}`}>
+                  {successRate}%
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Users className="h-3 w-3" />
+                {data.allowed_count ?? 0} allowed / {data.blocked_count ?? 0} blocked
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ════════════════════════════════════════════════════
+          KPI CARDS GRID (6 cards)
+          ════════════════════════════════════════════════════ */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        {sparkKpis.map((k, i) => (
+          <KpiCard key={k.label} {...k} delay={i * 80} />
+        ))}
+      </div>
+
+      {/* ════════════════════════════════════════════════════
+          MICROSERVICES / TOOLS GRID
+          ════════════════════════════════════════════════════ */}
       <div>
-        <h1 className="text-2xl font-bold text-white mb-1">Tableau de Bord</h1>
-        <p className="text-sm text-white/60">Vue d'ensemble de la plateforme d'audit réseau</p>
-      </div>
+        <div className="flex items-center gap-3 mb-4">
+          <div className="h-px flex-1 bg-gradient-to-r from-[rgba(255,26,79,0.3)] to-transparent" />
+          <span className="text-[10px] font-bold tracking-[0.2em] text-[#5a6a7a] uppercase flex items-center gap-2">
+            <Zap className="h-3.5 w-3.5 text-[#ff1a4f]" />
+            MICROSERVICES :: AVAILABLE
+          </span>
+          <div className="h-px flex-1 bg-gradient-to-l from-[rgba(0,180,216,0.3)] to-transparent" />
+        </div>
 
-      {/* Stats Cards */}
-      <div className="stats-grid">
-        {sparkData.map((k) => {
-          const Icon = k.icon;
-          return (
-            <div key={k.label} className="stat-card card-hover">
-              <div className={`stat-icon ${k.css}`}>
-                <Icon className="h-6 w-6" />
-              </div>
-              <div className="stat-info">
-                <h3>{k.value}</h3>
-                <p>{k.label}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Outils disponibles */}
-      <div>
-        <h2 className="section-title">🔧 Outils disponibles</h2>
-        <div className="tools-grid">
-          {TOOLS.map((tool) => {
-            const Icon = tool.icon;
-            return (
-              <div key={tool.mode} className="tool-card" onClick={() => handleToolClick(tool)}>
-                <div className="tool-header">
-                  <div className={`tool-icon-box ${tool.color}`}>
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <h3>{tool.label}</h3>
-                </div>
-                <p>{tool.desc}</p>
-                <div className="flex items-center justify-between mt-3 gap-2">
-                  <span className={`badge ${BADGE_CLASSES[tool.badge]}`}>{tool.badge}</span>
-                  <button className="btn-primary text-xs !py-1.5 !px-3">
-                    Lancer <ArrowRight className="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+          {MICROSERVICES.map((tool, i) => (
+            <ToolCard key={`${tool.mode}-${i}`} tool={tool} onNavigate={onNavigate} index={i} />
+          ))}
         </div>
       </div>
 
-      {/* Actions rapides et Graphiques */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Quick Actions */}
-        <div className="lg:col-span-1 quick-actions">
-          <h2>⚡ Actions rapides</h2>
-          <div className="action-list">
-            <a href="#" className="action-item" onClick={(e) => { e.preventDefault(); onNavigate('automation'); }}>
-              <div className="action-icon">
-                <Zap className="h-4 w-4" />
-              </div>
-              <div className="action-text">
-                <h4>Automatisation</h4>
-                <p>Workflows automatisés</p>
-              </div>
-            </a>
-            <a href="#" className="action-item" onClick={(e) => { e.preventDefault(); onNavigate('audit'); }}>
-              <div className="action-icon">
-                <Network className="h-4 w-4" />
-              </div>
-              <div className="action-text">
-                <h4>Nouvel audit</h4>
-                <p>Lancer un scan ou test</p>
-              </div>
-            </a>
-            <a href="#" className="action-item" onClick={(e) => { e.preventDefault(); onNavigate('audit'); }}>
-              <div className="action-icon">
-                <FileText className="h-4 w-4" />
-              </div>
-              <div className="action-text">
-                <h4>Rapports</h4>
-                <p>Générer des rapports d'audit</p>
-              </div>
-            </a>
-          </div>
-        </div>
+      {/* ════════════════════════════════════════════════════
+          CHARTS ROW
+          ════════════════════════════════════════════════════ */}
+      <div className="grid gap-4 lg:grid-cols-3">
 
-        {/* Vulnérabilités Chart */}
-        <div className="lg:col-span-2 bg-white rounded-xl p-5 shadow-sm">
-          <div className="flex items-center gap-2 mb-4">
-            <div className="p-1.5 rounded-lg bg-[#f8d7da]">
-              <PieChart className="h-4 w-4 text-[#721c24]" />
+        {/* ─── Vulnerabilities by Severity (col-span-2) ─── */}
+        <div className="lg:col-span-2 soc-card p-5">
+          <div className="flex items-center gap-2 mb-5">
+            <div className="p-1.5 rounded-sm border border-[rgba(255,26,79,0.2)]">
+              <PieChart className="h-3.5 w-3.5 text-[#ff1a4f]" />
             </div>
-            <h3 className="text-sm font-bold text-[#1e3c72] uppercase tracking-wider">Vulnérabilités par Criticité</h3>
+            <span className="text-[10px] font-bold tracking-[0.15em] text-[#5a6a7a] uppercase">
+              Vulnerabilities by Severity
+            </span>
+            {totalSev > 0 && (
+              <span className="text-[9px] text-[#3a4a5a] ml-auto">
+                {totalSev} total
+              </span>
+            )}
           </div>
-          <BarChart data={sevEntries} colors={sevColors} height={200} />
-        </div>
-      </div>
 
-      {/* Types de scan + MITRE */}
-      <div className="grid gap-6 lg:grid-cols-5">
-        <div className="lg:col-span-2 bg-white rounded-xl p-5 shadow-sm">
-          <div className="flex items-center gap-2 mb-4">
-            <div className="p-1.5 rounded-lg bg-[#d1ecf1]">
-              <Radio className="h-4 w-4 text-[#0c5460]" />
+          {sevEntries.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-[#3a4a5a]">
+              <AlertTriangle className="h-6 w-6 mb-2" />
+              <p className="text-xs tracking-wider">NO VULNERABILITY DATA</p>
             </div>
-            <h3 className="text-sm font-bold text-[#1e3c72] uppercase tracking-wider">Types de Scan</h3>
-          </div>
-          {scanEntries.length === 0 ? (
-            <p className="text-sm text-[#666] text-center py-8">Aucun scan enregistré</p>
           ) : (
-            <DonutChart data={scanEntries} colors={scanColors} labels={scanLabels} />
-          )}
-        </div>
-
-        <div className="lg:col-span-3 bg-white rounded-xl p-5 shadow-sm">
-          <div className="flex items-center gap-2 mb-4">
-            <div className="p-1.5 rounded-lg bg-[#e7f3ff]">
-              <Target className="h-4 w-4 text-[#007BFF]" />
-            </div>
-            <h3 className="text-sm font-bold text-[#1e3c72] uppercase tracking-wider">Techniques MITRE ATT&CK</h3>
-          </div>
-          {techniques.length === 0 ? (
-            <p className="text-sm text-[#666] text-center py-8">Aucune technique enregistrée</p>
-          ) : (
-            <div className="space-y-3">
-              {techniques.slice(0, 6).map((t, i) => (
-                <div key={i}>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span className="text-[#666] truncate mr-2">{t.technique}</span>
-                    <span className="text-[#667eea] font-bold shrink-0">{t.count}</span>
-                  </div>
-                  <div className="h-2 bg-[#e9ecef] rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#667eea] to-[#764ba2] transition-all duration-1000 ease-out"
-                      style={{ width: `${(t.count / maxTech) * 100}%` }}
-                    />
-                  </div>
-                </div>
+            <div className="space-y-4">
+              {sevEntries.map(([severity, count]) => (
+                <SeverityBar
+                  key={severity}
+                  severity={severity}
+                  count={count}
+                  total={totalSev}
+                  color={sevColors[severity] || '#5a6a7a'}
+                />
               ))}
             </div>
           )}
         </div>
-      </div>
 
-      {/* Campagnes récentes */}
-      <div className="bg-white rounded-xl p-5 shadow-sm">
-        <div className="flex items-center gap-2 mb-4">
-          <div className="p-1.5 rounded-lg bg-[#d4edda]">
-            <CalendarDays className="h-4 w-4 text-[#155724]" />
+        {/* ─── Scan Types (donut) ─── */}
+        <div className="soc-card p-5">
+          <div className="flex items-center gap-2 mb-5">
+            <div className="p-1.5 rounded-sm border border-[rgba(0,180,216,0.2)]">
+              <Radio className="h-3.5 w-3.5 text-[#00b4d8]" />
+            </div>
+            <span className="text-[10px] font-bold tracking-[0.15em] text-[#5a6a7a] uppercase">
+              Scan Types
+            </span>
           </div>
-          <h3 className="text-sm font-bold text-[#1e3c72] uppercase tracking-wider">Campagnes Récentes</h3>
-          <span className="text-xs text-[#666] ml-auto">{campaigns.length} entrée{campaigns.length > 1 ? 's' : ''}</span>
-        </div>
-        {campaigns.length === 0 ? (
-          <p className="text-sm text-[#666] text-center py-8">Aucune campagne pour le moment</p>
-        ) : (
-          <div className="space-y-1">
-            {campaigns.map((c, i) => (
-              <div key={c.id || i} className="flex items-center gap-4 px-3 py-2.5 rounded-lg hover:bg-[#f8f9fa] transition-all duration-200">
-                <div className={`w-2 h-2 rounded-full shrink-0 ${
-                  c.status === 'completed' ? 'bg-[#28a745]' :
-                  c.status === 'failed' ? 'bg-[#dc3545]' :
-                  c.status === 'running' ? 'bg-[#007BFF] animate-pulse' : 'bg-[#ffc107]'
-                }`} />
-                <div className="flex-1 min-w-0">
-                  <span className="text-sm text-[#1e3c72] truncate font-medium">{c.name || c.targets?.join(', ') || '—'}</span>
-                  {c.mitre_techniques?.length > 0 && (
-                    <div className="flex flex-wrap gap-1 mt-1">
-                      {c.mitre_techniques.slice(0, 3).map((m, idx) => (
-                        <span key={idx} className="text-[9px] px-1.5 py-0.5 rounded-full font-medium"
-                          style={{
-                            background: m.tactic === 'Reconnaissance' ? '#e3f2fd' : m.tactic === 'Credential Access' ? '#fce4ec' : m.tactic === 'Initial Access' ? '#d4edda' : '#f3e5f5',
-                            color: m.tactic === 'Reconnaissance' ? '#0d47a1' : m.tactic === 'Credential Access' ? '#c62828' : m.tactic === 'Initial Access' ? '#155724' : '#6a1b9a',
-                          }}>
-                          {m.id || m.technique?.split(' - ')[0] || m.name}
-                        </span>
-                      ))}
-                      {c.mitre_techniques.length > 3 && (
-                        <span className="text-[9px] text-[#666]">+{c.mitre_techniques.length - 3}</span>
-                      )}
+
+          {scanEntries.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-10 text-[#3a4a5a]">
+              <AlertTriangle className="h-6 w-6 mb-2" />
+              <p className="text-xs tracking-wider">NO SCAN DATA</p>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center">
+              <DonutChart
+                entries={scanEntries}
+                colors={scanColors}
+                size={80}
+              />
+              <div className="mt-2 w-full space-y-1">
+                {scanEntries.map(([type, count]) => {
+                  const total = scanEntries.reduce((a, [, c]) => a + c, 0) || 1;
+                  return (
+                    <div key={type} className="flex items-center justify-between text-[10px]">
+                      <span className="flex items-center gap-2 text-[#8899aa]">
+                        <span className="w-2 h-2 rounded-sm" style={{ background: scanColors[type] || '#5a6a7a' }} />
+                        {scanLabels[type] || type.toUpperCase()}
+                      </span>
+                      <span className="font-bold text-[#e0e6ed]">{count}</span>
                     </div>
-                  )}
-                </div>
-                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                  c.status === 'completed' ? 'bg-[#d4edda] text-[#155724]' :
-                  c.status === 'failed' ? 'bg-[#f8d7da] text-[#721c24]' :
-                  c.status === 'running' ? 'bg-[#d1ecf1] text-[#0c5460]' :
-                  'bg-[#fff3cd] text-[#856404]'
-                }`}>{c.status}</span>
-                <span className="text-xs text-[#666]">{formatShort(c.created_at)}</span>
+                  );
+                })}
               </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ════════════════════════════════════════════════════
+          MITRE ATT&CK TECHNIQUES
+          ════════════════════════════════════════════════════ */}
+      {techniques.length > 0 && (
+        <div className="soc-card p-5">
+          <div className="flex items-center gap-2 mb-5">
+            <div className="p-1.5 rounded-sm border border-[rgba(0,180,216,0.2)]">
+              <Target className="h-3.5 w-3.5 text-[#00b4d8]" />
+            </div>
+            <span className="text-[10px] font-bold tracking-[0.15em] text-[#5a6a7a] uppercase">
+              MITRE ATT&CK Techniques
+            </span>
+            <span className="text-[9px] text-[#3a4a5a] ml-auto">
+              TOP {Math.min(techniques.length, 8)}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {techniques.slice(0, 8).map((t, i) => (
+              <MitreBar key={i} technique={t.technique} count={t.count} maxCount={maxTech} />
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* ════════════════════════════════════════════════════
+          RECENT CAMPAIGNS (table-like)
+          ════════════════════════════════════════════════════ */}
+      <div className="soc-card p-5">
+        <div className="flex items-center gap-2 mb-4">
+          <div className="p-1.5 rounded-sm border border-[rgba(0,255,136,0.2)]">
+            <CalendarDays className="h-3.5 w-3.5 text-[#00ff88]" />
+          </div>
+          <span className="text-[10px] font-bold tracking-[0.15em] text-[#5a6a7a] uppercase">
+            Recent Campaigns
+          </span>
+          <span className="text-[9px] text-[#3a4a5a] ml-auto">
+            {campaigns.length} {campaigns.length > 1 ? 'entries' : 'entry'}
+          </span>
+        </div>
+
+        {campaigns.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 text-[#3a4a5a]">
+            <FileText className="h-6 w-6 mb-2" />
+            <p className="text-xs tracking-wider">NO CAMPAIGNS FOUND</p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="soc-table min-w-[600px]">
+              <thead>
+                <tr>
+                  <th style={{ width: 10 }} />
+                  <th>Name</th>
+                  <th>Targets</th>
+                  <th>MITRE</th>
+                  <th>Status</th>
+                  <th>Date</th>
+                  <th style={{ width: 20 }} />
+                </tr>
+              </thead>
+              <tbody>
+                {campaigns.map((c, i) => {
+                  const targets = Array.isArray(c.targets)
+                    ? c.targets.join(', ')
+                    : c.target || '--';
+                  const mitre = c.mitre_techniques || [];
+                  return (
+                    <tr
+                      key={c.id || i}
+                      className="cursor-pointer transition-all duration-200"
+                      onClick={() => onNavigate('campaigns', c.id)}
+                    >
+                      {/* Status dot */}
+                      <td>
+                        <span
+                          className={`block w-1.5 h-1.5 rounded-sm ${
+                            c.status === 'completed' ? 'bg-[#00ff88]' :
+                            c.status === 'failed' ? 'bg-[#ff1a4f]' :
+                            c.status === 'running' ? 'bg-[#00b4d8]' :
+                            'bg-[#ffaa00]'
+                          }`}
+                          style={c.status === 'completed' ? { boxShadow: '0 0 6px rgba(0,255,136,0.5)' } : {}}
+                        />
+                      </td>
+                      <td className="font-bold text-[#e0e6ed] text-[11px]">
+                        {c.name || 'Untitled Campaign'}
+                      </td>
+                      <td className="text-[#8899aa] text-[10px] max-w-[160px] truncate">
+                        {targets}
+                      </td>
+                      <td>
+                        {mitre.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {mitre.slice(0, 2).map((m, idx) => (
+                              <span
+                                key={idx}
+                                className="soc-tag soc-tag--blue text-[8px] !px-1.5 !py-0.5"
+                              >
+                                {m.id || m.name || m}
+                              </span>
+                            ))}
+                            {mitre.length > 2 && (
+                              <span className="text-[8px] text-[#3a4a5a]">+{mitre.length - 2}</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[#3a4a5a] text-[9px]">—</span>
+                        )}
+                      </td>
+                      <td>
+                        <StatusBadge status={c.status} />
+                      </td>
+                      <td className="text-[#5a6a7a] text-[10px] whitespace-nowrap">
+                        {formatShort(c.created_at)}
+                      </td>
+                      <td>
+                        <ChevronRight className="h-3 w-3 text-[#3a4a5a] opacity-0 group-hover:opacity-100 transition-opacity" />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
 
-      {/* Activité récente */}
-      <div className="bg-white rounded-xl p-5 shadow-sm">
-        <div className="flex items-center gap-2 mb-4">
-          <div className="p-1.5 rounded-lg bg-[#fff3cd]">
-            <List className="h-4 w-4 text-[#856404]" />
-          </div>
-          <h3 className="text-sm font-bold text-[#1e3c72] uppercase tracking-wider">Activité Récente</h3>
-          <div className="ml-auto flex items-center gap-3">
-            <span className="flex items-center gap-1 text-xs text-[#155724]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#28a745]" /> {data.allowed_count} autorisé
+      {/* ════════════════════════════════════════════════════
+          ACTIVITY LOG (terminal-style)
+          ════════════════════════════════════════════════════ */}
+      <div className="soc-terminal">
+        {/* Terminal header */}
+        <div className="soc-terminal-header">
+          <span className="soc-terminal-dot soc-terminal-dot--red" />
+          <span className="soc-terminal-dot soc-terminal-dot--yellow" />
+          <span className="soc-terminal-dot soc-terminal-dot--green" />
+          <span className="soc-terminal-title flex items-center gap-2">
+            <Terminal className="h-3 w-3" />
+            ACTIVITY LOG
+          </span>
+          <div className="ml-auto flex items-center gap-3 text-[9px]">
+            <span className="flex items-center gap-1 text-[#00ff88]">
+              <span className="w-1.5 h-1.5 bg-[#00ff88] rounded-sm" />
+              {' '}{data.allowed_count ?? 0} ALLOWED
             </span>
-            <span className="flex items-center gap-1 text-xs text-[#721c24]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#dc3545]" /> {data.blocked_count} bloqué
+            <span className="flex items-center gap-1 text-[#ff1a4f]">
+              <span className="w-1.5 h-1.5 bg-[#ff1a4f] rounded-sm" />
+              {' '}{data.blocked_count ?? 0} BLOCKED
+            </span>
+            <span className="text-[#3a4a5a]">
+              {logs.length} events
             </span>
           </div>
         </div>
-        {logs.length === 0 ? (
-          <p className="text-sm text-[#666] text-center py-6">Aucune activité récente</p>
-        ) : (
-          <div className="max-h-[300px] overflow-y-auto space-y-0.5">
-            {logs.slice(0, 20).map((log, idx) => (
-              <div key={idx} className="flex items-center gap-3 text-sm px-3 py-2 rounded-lg transition-all duration-200 hover:bg-[#f8f9fa]">
-                <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${log.decision === 'blocked' ? 'bg-[#dc3545]' : 'bg-[#28a745]'}`} />
-                <span className="text-[#666] truncate">{log.action}</span>
-                {log.target && <span className="text-[#999] truncate hidden sm:inline">→ {log.target}</span>}
-                <span className={`ml-auto shrink-0 text-xs px-2 py-0.5 rounded-full font-medium ${
-                  log.decision === 'blocked'
-                    ? 'bg-[#f8d7da] text-[#721c24]'
-                    : 'bg-[#d4edda] text-[#155724]'
-                }`}>
-                  {log.decision === 'blocked' ? 'BLOQUÉ' : 'AUTORISÉ'}
-                </span>
-                <span className="text-[#999] shrink-0 text-xs w-14 text-right hidden sm:block">
-                  {formatShort(log.timestamp)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
+
+        {/* Terminal body */}
+        <div
+          ref={logsContainerRef}
+          className="soc-terminal-body max-h-[300px]"
+        >
+          {logs.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-6 text-[#3a4a5a]">
+              <Terminal className="h-5 w-5 mb-2" />
+              <p className="text-xs tracking-wider">NO ACTIVITY LOGGED</p>
+              <p className="text-[9px] mt-1">Waiting for events...</p>
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              {logs.slice(0, 50).map((log, idx) => (
+                <LogLine key={idx} log={log} index={idx} />
+              ))}
+            </div>
+          )}
+
+          {/* Cursor blink when empty */}
+          {logs.length > 0 && (
+            <div className="flex items-center gap-2 px-3 py-1.5 text-[#3a4a5a] text-[10px] font-mono">
+              <span className="text-[#00ff88]">$</span>
+              <span>▌</span>
+            </div>
+          )}
+        </div>
       </div>
+
     </div>
   );
 }

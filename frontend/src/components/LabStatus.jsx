@@ -18,31 +18,31 @@ export default function LabStatus() {
 
   if (status === null) {
     return (
-      <div className="flex items-center gap-1.5 bg-[#e9ecef] rounded-xl px-3 py-1.5 text-xs text-[#666]">
-        <div className="spinner !w-3 !h-3 !border-2" />
-        Lab...
+      <div className="cyber-card flex items-center gap-1.5 px-3 py-1.5">
+        <div className="cyber-spinner !w-3 !h-3 !border-2" />
+        <span className="text-[#606060] text-xs uppercase tracking-wider">Lab...</span>
       </div>
     );
   }
 
   if (status.running) {
     return (
-      <div className="flex items-center gap-1.5 bg-[#d4edda] border border-[#c3e6cb] rounded-xl px-3 py-1.5 text-xs shadow-sm" title={`${status.url} — ${status.type}`}>
+      <div className="cyber-card flex items-center gap-1.5 px-3 py-1.5" title={`${status.url} - ${status.type}`}>
         <span className="relative flex h-2 w-2">
-          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#28a745] opacity-75" />
-          <span className="relative inline-flex rounded-full h-2 w-2 bg-[#28a745]" />
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00ff41] opacity-75" />
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00ff41]" />
         </span>
-        <span className="text-[#155724] font-semibold">Lab actif</span>
+        <span className="text-[#00ff41] text-xs font-semibold uppercase tracking-wider">Lab actif</span>
       </div>
     );
   }
 
   return (
-    <div className="flex items-center gap-1.5 bg-[#f8d7da] border border-[#f5c6cb] rounded-xl px-3 py-1.5 text-xs shadow-sm" title={status.error || 'Lab inaccessible'}>
+    <div className="cyber-card flex items-center gap-1.5 px-3 py-1.5" title={status.error || 'Lab inaccessible'}>
       <span className="relative flex h-2 w-2">
-        <span className="relative inline-flex rounded-full h-2 w-2 bg-[#dc3545]" />
+        <span className="relative inline-flex rounded-full h-2 w-2 bg-[#ff0040]" />
       </span>
-      <span className="text-[#721c24] font-semibold">Lab arrêté</span>
+      <span className="text-[#ff0040] text-xs font-semibold uppercase tracking-wider">Lab arrete</span>
     </div>
   );
 }

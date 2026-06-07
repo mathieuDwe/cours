@@ -206,26 +206,26 @@ export default function MetasploitView() {
   return (
     <div className="space-y-6 animate-fadeInUp">
       <div>
-        <h1 className="text-2xl font-bold text-white mb-1">Metasploit</h1>
-        <p className="text-sm text-white/60">Modules d'exploitation et post-exploitation</p>
+        <h1 className="text-2xl font-bold text-[#c0c0c0] mb-1">Metasploit</h1>
+        <p className="text-sm text-[#606060]">Modules d'exploitation et post-exploitation</p>
       </div>
 
       <div className="grid gap-8 lg:grid-cols-12">
         {/* LEFT */}
         <section className="lg:col-span-5 flex flex-col gap-6">
-          <div className="bg-white rounded-xl shadow-sm overflow-hidden">
-            <div className="bg-gradient-to-r from-[#f97316] to-[#ea580c] px-6 py-4 text-center">
-              <h2 className="text-lg font-bold text-white">Configuration MSF</h2>
+          <div className="cyber-card overflow-hidden">
+            <div className="bg-[#0a0a0a] border-b border-[rgba(255,0,64,0.3)] px-6 py-4 text-center">
+              <h2 className="text-lg font-bold text-[#c0c0c0] uppercase tracking-wider">Configuration MSF</h2>
               <p className="text-sm text-white/80 mt-0.5">Modules d'exploitation Metasploit</p>
             </div>
             <div className="p-6">
               <div className="form-group">
-                <label>🎯 Cible (IP/Hostname)</label>
+                <label className="uppercase tracking-wider">Cible (IP/Hostname)</label>
                 <input type="text" value={msfTarget} onChange={(e) => setMsfTarget(e.target.value)} placeholder="192.168.1.50" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="form-group">
-                  <label>Type de module</label>
+                  <label className="uppercase tracking-wider">Type de module</label>
                   <select value={msfModuleType} onChange={(e) => {
                     setMsfModuleType(e.target.value);
                     const mods = msfModules[e.target.value];
@@ -238,7 +238,7 @@ export default function MetasploitView() {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Module</label>
+                  <label className="uppercase tracking-wider">Module</label>
                   <select value={msfModuleName} onChange={(e) => setMsfModuleName(e.target.value)}>
                     {(msfModules[msfModuleType] || []).map(mod => (
                       <option key={mod.fullname} value={mod.fullname}>{mod.name}</option>
@@ -248,34 +248,34 @@ export default function MetasploitView() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="form-group">
-                  <label>Payload (optionnel)</label>
+                  <label className="uppercase tracking-wider">Payload (optionnel)</label>
                   <input type="text" value={msfPayload} onChange={(e) => setMsfPayload(e.target.value)} placeholder="linux/x64/meterpreter_reverse_tcp" />
                 </div>
                 <div className="form-group">
-                  <label>Port (optionnel)</label>
+                  <label className="uppercase tracking-wider">Port (optionnel)</label>
                   <input type="number" value={msfPort} onChange={(e) => setMsfPort(e.target.value)} min={1} max={65535} placeholder="80" />
                 </div>
               </div>
               <div className="info-box">
                 <div className="flex items-center gap-2">
                   <Skull className="h-4 w-4 text-orange-500" />
-                  <span className="text-xs font-semibold text-orange-700">Module sélectionné</span>
+                  <span className="text-xs font-semibold text-orange-700">Module selectionne</span>
                 </div>
-                <p className="text-[11px] font-mono text-[#666] mt-1 bg-white rounded px-2 py-1 border border-[#e9ecef]">
+                <p className="text-[11px] font-mono text-[#606060] mt-1 bg-white rounded px-2 py-1 border border-[rgba(255,0,64,0.15)]">
                   {msfModuleName || 'Aucun module'}
                 </p>
                 {(msfModules[msfModuleType] || []).filter(m => m.fullname === msfModuleName).map(m => (
-                  <p key={m.fullname} className="text-[10px] text-[#666] mt-1">{m.description}</p>
+                  <p key={m.fullname} className="text-[10px] text-[#606060] mt-1">{m.description}</p>
                 ))}
               </div>
               {msfModuleType === 'exploit' && (
-                <div className="grid grid-cols-2 gap-3 border-t border-[#e9ecef] pt-3 mt-3">
+                <div className="grid grid-cols-2 gap-3 border-t border-[rgba(255,0,64,0.15)] pt-3 mt-3">
                   <div className="form-group">
-                    <label>LHOST</label>
+                    <label className="uppercase tracking-wider">LHOST</label>
                     <input type="text" value={msfLhost} onChange={(e) => setMsfLhost(e.target.value)} placeholder="172.21.0.1" />
                   </div>
                   <div className="form-group">
-                    <label>LPORT</label>
+                    <label className="uppercase tracking-wider">LPORT</label>
                     <input type="number" value={msfLport} onChange={(e) => setMsfLport(Number(e.target.value))} min={1} max={65535} placeholder="4444" />
                   </div>
                 </div>
@@ -283,13 +283,13 @@ export default function MetasploitView() {
 
               <div className="flex gap-2 mt-4">
                 <button type="button" onClick={handleScan} disabled={isRunning}
-                  className={`btn-primary flex-1 justify-center !py-2 !text-sm font-bold ${isRunning ? 'opacity-60 cursor-not-allowed' : ''}`}>
+                  className={`cyber-btn cyber-btn-blue flex-1 justify-center !py-2 !text-sm font-bold ${isRunning ? 'opacity-60 cursor-not-allowed' : ''}`}>
                   <Play className="h-4 w-4" /> Scan
                 </button>
                 {msfModuleType === 'exploit' && (
                   <button type="button" onClick={handleExploit} disabled={isRunning}
-                    className={`btn-secondary flex-1 justify-center !py-2 !text-xs font-bold ${isRunning ? 'opacity-60 cursor-not-allowed' : ''}`}
-                    style={{background: 'linear-gradient(135deg, #f97316, #ea580c)', color: 'white'}}>
+                    className={`cyber-btn flex-1 justify-center !py-2 !text-xs font-bold ${isRunning ? 'opacity-60 cursor-not-allowed' : ''}`}
+                    style={{background: 'linear-gradient(135deg, #ff6600, #ff0040)', color: 'white'}}>
                     <Bot className="h-3.5 w-3.5" /> EXPLOIT
                   </button>
                 )}
@@ -301,11 +301,11 @@ export default function MetasploitView() {
         {/* RIGHT */}
         <section className="lg:col-span-7 flex flex-col gap-6">
           {/* Terminal */}
-          <div className="rounded-2xl border border-[#e9ecef] bg-[#1a1a2e] overflow-hidden flex flex-col h-[300px] shadow-sm">
-            <div className="border-b border-white/[0.06] bg-[#1a1a2e]/90 px-5 py-3 flex justify-between items-center shrink-0">
+          <div className="rounded-lg border border-[rgba(255,0,64,0.15)] bg-[#0a0a0a] overflow-hidden flex flex-col h-[300px]">
+            <div className="border-b border-white/[0.06] bg-[#0a0a0a]/90 px-5 py-3 flex justify-between items-center shrink-0">
               <span className="text-[11px] font-mono font-semibold text-slate-400 flex items-center gap-2">
                 <Terminal className="h-3.5 w-3.5 text-[#f97316]" /> MSF CONSOLE
-                {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-[#f97316] animate-pulse ml-1" />}
+                {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-[#f97316] ml-1" />}
               </span>
               <div className="flex gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full bg-rose-500/30 border border-rose-500/40" />
@@ -313,7 +313,7 @@ export default function MetasploitView() {
                 <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/30 border border-emerald-500/40" />
               </div>
             </div>
-            <div className="p-3 flex-1 overflow-y-auto bg-[#1a1a2e] font-mono text-xs space-y-1.5">
+            <div className="p-3 flex-1 overflow-y-auto bg-[#0a0a0a] font-mono text-xs space-y-1.5">
               {logs.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-slate-600 gap-3">
                   <Terminal className="h-8 w-8 opacity-[0.15]" />
@@ -331,53 +331,53 @@ export default function MetasploitView() {
             </div>
             {isRunning && (
               <div className="px-3 pb-3 shrink-0">
-                <div className="progress-bar"><div className="progress-bar-fill" style={{width:`${progress}%`}}/></div>
+                <div className="cyber-progress"><div className="cyber-progress-fill" style={{width:`${progress}%`}}/></div>
               </div>
             )}
           </div>
 
           {/* Results */}
           {results && (
-            <div className="bg-white rounded-xl shadow-sm border border-[#e9ecef] p-6 animate-fadeInUp">
-              <div className="flex justify-between items-start border-b border-[#e9ecef] pb-4 mb-5">
+            <div className="cyber-card p-6 animate-fadeInUp">
+              <div className="flex justify-between items-start border-b border-[rgba(255,0,64,0.15)] pb-4 mb-5">
                 <div>
-                  <h2 className="text-lg font-bold flex items-center gap-2 text-[#1e3c72]">
+                  <h2 className="text-lg font-bold flex items-center gap-2 text-[#ff0040] uppercase tracking-wider">
                     <Terminal className="h-5 w-5 text-[#f97316]" /> Metasploit
                   </h2>
-                  <p className="text-xs text-[#666] mt-0.5">{results.target} | {results.module} | Statut: {results.status}</p>
+                  <p className="text-xs text-[#606060] mt-0.5">{results.target} | {results.module} | Statut: {results.status}</p>
                 </div>
                 <button type="button" onClick={generateReport}
-                  className="flex items-center gap-2 bg-[#d4edda] text-[#155724] rounded-lg px-4 py-2 text-xs border border-[#c3e6cb] hover:bg-[#c3e6cb] transition-colors">
+                  className="flex items-center gap-2 bg-[rgba(0,255,65,0.08)] text-[#00ff41] rounded-lg px-4 py-2 text-xs border border-[rgba(0,255,65,0.2)] hover:bg-[#c3e6cb] transition-colors">
                   <FileText className="h-3.5 w-3.5" /> Rapport
                 </button>
               </div>
 
               {/* Session Info */}
               {results.session_info && (
-                <div className="mb-4 rounded-xl border border-[#e9ecef] bg-gradient-to-r from-orange-50 to-amber-50 p-4">
+                <div className="mb-4 rounded-lg border border-[rgba(255,0,64,0.15)] bg-[rgba(255,0,64,0.05)] p-4">
                   <div className="flex items-center gap-2 mb-3">
-                    <Bot className="h-4 w-4 text-[#ea580c]" />
-                    <h3 className="text-xs font-bold text-[#c2410c] uppercase tracking-wider">Session Active</h3>
+                    <Bot className="h-4 w-4 text-[#ff0040]" />
+                    <h3 className="text-xs font-bold text-[#ff0040] uppercase tracking-wider">Session Active</h3>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                    <div><span className="text-[#666]">Session ID:</span> <span className="text-[#ea580c] font-mono font-bold">{results.session_info.session_id}</span></div>
-                    <div><span className="text-[#666]">Type:</span> <span className="text-[#333] font-semibold">{results.session_info.type}</span></div>
-                    <div><span className="text-[#666]">Platform:</span> <span className="text-[#333] font-semibold">{results.session_info.platform}</span></div>
-                    {results.session_info.username && <div><span className="text-[#666]">User:</span> <span className="text-[#333] font-semibold">{results.session_info.username}</span></div>}
-                    {results.session_info.os && <div className="col-span-2"><span className="text-[#666]">OS:</span> <span className="text-[#333]">{results.session_info.os}</span></div>}
+                    <div><span className="text-[#606060]">Session ID:</span> <span className="text-[#ff0040] font-mono font-bold">{results.session_info.session_id}</span></div>
+                    <div><span className="text-[#606060]">Type:</span> <span className="text-[#c0c0c0] font-semibold">{results.session_info.type}</span></div>
+                    <div><span className="text-[#606060]">Platform:</span> <span className="text-[#c0c0c0] font-semibold">{results.session_info.platform}</span></div>
+                    {results.session_info.username && <div><span className="text-[#606060]">User:</span> <span className="text-[#c0c0c0] font-semibold">{results.session_info.username}</span></div>}
+                    {results.session_info.os && <div className="col-span-2"><span className="text-[#606060]">OS:</span> <span className="text-[#c0c0c0]">{results.session_info.os}</span></div>}
                   </div>
                 </div>
               )}
 
               {/* Modules Used */}
               {results.modules_used?.length > 0 && (
-                <div className="mb-4 rounded-xl border border-[#e9ecef] bg-[#f8f9fa] p-4">
-                  <h3 className="text-xs font-bold text-[#666] uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                    <Layers className="h-3.5 w-3.5 text-[#f97316]" /> Modules Utilisés ({results.modules_used.length})
+                <div className="mb-4 rounded-lg border border-[rgba(255,0,64,0.15)] bg-[rgba(10,10,10,0.6)] p-4">
+                  <h3 className="text-xs font-bold text-[#606060] uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5 text-[#f97316]" /> Modules Utilises ({results.modules_used.length})
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     {results.modules_used.map((mod, idx) => (
-                      <span key={idx} className="inline-flex items-center gap-1.5 text-[10px] font-mono bg-white border border-[#e9ecef] text-[#666] px-2.5 py-1 rounded-lg">
+                      <span key={idx} className="inline-flex items-center gap-1.5 text-[10px] font-mono bg-white border border-[rgba(255,0,64,0.15)] text-[#606060] px-2.5 py-1 rounded-lg">
                         <span className={`w-1.5 h-1.5 rounded-full ${mod.type === 'exploit' ? 'bg-red-500' : mod.type === 'auxiliary' ? 'bg-blue-500' : mod.type === 'post' ? 'bg-purple-500' : mod.type === 'payload' ? 'bg-green-500' : 'bg-gray-500'}`} />
                         <span className="font-semibold">{mod.type}:</span> {mod.name}
                       </span>
@@ -389,36 +389,36 @@ export default function MetasploitView() {
               {/* Results */}
               {results.results?.length > 0 && (
                 <div className="mb-4 space-y-2">
-                  <h3 className="text-xs font-bold text-[#666] uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                    <Server className="h-3.5 w-3.5 text-[#ea580c]" /> Résultats ({results.results.length})
+                  <h3 className="text-xs font-bold text-[#606060] uppercase tracking-wider mb-3 flex items-center gap-1.5">
+                    <Server className="h-3.5 w-3.5 text-[#ff0040]" /> Resultats ({results.results.length})
                   </h3>
                   {results.results.map((r, idx) => (
-                    <div key={idx} className="rounded-xl border border-[#e9ecef] bg-[#f8f9fa] p-3 hover:border-[#f97316]/20 transition">
+                    <div key={idx} className="rounded-lg border border-[rgba(255,0,64,0.15)] bg-[rgba(10,10,10,0.6)] p-3 hover:border-[#f97316]/20 transition">
                       {r.type === 'exploit_success' && (
                         <div className="flex items-start gap-3">
-                          <Skull className="h-4 w-4 text-[#dc3545] shrink-0 mt-0.5" />
+                          <Skull className="h-4 w-4 text-[#ff0040] shrink-0 mt-0.5" />
                           <div>
-                            <p className="text-xs font-bold text-[#dc3545]">Exploit réussi</p>
-                            <p className="text-[10px] text-[#666] mt-0.5">{r.description}</p>
-                            {r.session_id && <p className="text-[10px] font-mono text-[#ea580c] mt-1">Session: {r.session_id}</p>}
+                            <p className="text-xs font-bold text-[#ff0040]">Exploit reussi</p>
+                            <p className="text-[10px] text-[#606060] mt-0.5">{r.description}</p>
+                            {r.session_id && <p className="text-[10px] font-mono text-[#ff0040] mt-1">Session: {r.session_id}</p>}
                           </div>
                         </div>
                       )}
                       {r.type === 'session' && (
                         <div className="flex items-start gap-3">
-                          <Bot className="h-4 w-4 text-[#28a745] shrink-0 mt-0.5" />
+                          <Bot className="h-4 w-4 text-[#00ff41] shrink-0 mt-0.5" />
                           <div>
-                            <p className="text-xs font-bold text-[#28a745]">Session ouverte</p>
-                            <p className="text-[10px] text-[#666] mt-0.5">Session {r.session_id} — {r.platform}</p>
+                            <p className="text-xs font-bold text-[#00ff41]">Session ouverte</p>
+                            <p className="text-[10px] text-[#606060] mt-0.5">Session {r.session_id} — {r.platform}</p>
                           </div>
                         </div>
                       )}
                       {r.type === 'system_info' && (
                         <div className="flex items-start gap-3">
-                          <Server className="h-4 w-4 text-[#667eea] shrink-0 mt-0.5" />
+                          <Server className="h-4 w-4 text-[#0040ff] shrink-0 mt-0.5" />
                           <div>
-                            <p className="text-xs font-bold text-[#667eea]">Informations Système</p>
-                            <p className="text-[10px] text-[#666] mt-0.5">OS: {r.os} | Users: {r.users?.join(', ')}</p>
+                            <p className="text-xs font-bold text-[#0040ff]">Informations Systeme</p>
+                            <p className="text-[10px] text-[#606060] mt-0.5">OS: {r.os} | Users: {r.users?.join(', ')}</p>
                           </div>
                         </div>
                       )}
@@ -427,24 +427,24 @@ export default function MetasploitView() {
                           <Search className="h-4 w-4 text-[#4facfe] shrink-0 mt-0.5" />
                           <div>
                             <p className="text-xs font-bold text-[#4facfe]">Scan de ports</p>
-                            <p className="text-[10px] text-[#666] mt-0.5">{r.total_open} port(s) ouvert(s): {r.open_ports?.map(p => `${p.port}/${p.protocol}`).join(', ')}</p>
+                            <p className="text-[10px] text-[#606060] mt-0.5">{r.total_open} port(s) ouvert(s): {r.open_ports?.map(p => `${p.port}/${p.protocol}`).join(', ')}</p>
                           </div>
                         </div>
                       )}
                       {r.type === 'hashdump' && (
                         <div className="flex items-start gap-3">
-                          <Database className="h-4 w-4 text-[#764ba2] shrink-0 mt-0.5" />
+                          <Database className="h-4 w-4 text-[#ff0040] shrink-0 mt-0.5" />
                           <div>
-                            <p className="text-xs font-bold text-[#764ba2]">Hashdump ({r.platform})</p>
-                            <p className="text-[10px] text-[#666] mt-0.5">{r.total_hashes} hash(es) extrait(s)</p>
+                            <p className="text-xs font-bold text-[#ff0040]">Hashdump ({r.platform})</p>
+                            <p className="text-[10px] text-[#606060] mt-0.5">{r.total_hashes} hash(es) extrait(s)</p>
                           </div>
                         </div>
                       )}
                       {r.type === 'credentials' && (
                         <div className="flex items-start gap-3">
-                          <Key className="h-4 w-4 text-[#dc3545] shrink-0 mt-0.5" />
+                          <Key className="h-4 w-4 text-[#ff0040] shrink-0 mt-0.5" />
                           <div>
-                            <p className="text-xs font-bold text-[#dc3545]">{r.total_found} identifiant(s) ({r.service})</p>
+                            <p className="text-xs font-bold text-[#ff0040]">{r.total_found} identifiant(s) ({r.service})</p>
                           </div>
                         </div>
                       )}
@@ -455,9 +455,9 @@ export default function MetasploitView() {
 
               {/* MITRE Mapping */}
               {results.mitre_mapping?.length > 0 && (
-                <div className="rounded-xl border border-[#e9ecef] bg-[#f8f9fa] p-4">
-                  <h3 className="text-xs font-bold text-[#666] uppercase tracking-widest mb-3 flex items-center gap-1.5">
-                    <Target className="h-3.5 w-3.5 text-[#667eea]" /> MITRE ATT&CK
+                <div className="rounded-lg border border-[rgba(255,0,64,0.15)] bg-[rgba(10,10,10,0.6)] p-4">
+                  <h3 className="text-xs font-bold text-[#606060] uppercase tracking-widest mb-3 flex items-center gap-1.5">
+                    <Target className="h-3.5 w-3.5 text-[#0040ff]" /> MITRE ATT&CK
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     {results.mitre_mapping.map((m, idx) => (
@@ -472,7 +472,7 @@ export default function MetasploitView() {
                   </div>
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {[...new Set(results.mitre_mapping.map(m => m.tactic))].map(tactic => (
-                      <span key={tactic} className="text-[9px] text-[#666] bg-white border border-[#e9ecef] px-1.5 py-0.5 rounded">
+                      <span key={tactic} className="text-[9px] text-[#606060] bg-white border border-[rgba(255,0,64,0.15)] px-1.5 py-0.5 rounded">
                         {tactic}
                       </span>
                     ))}

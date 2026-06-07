@@ -65,7 +65,9 @@ export default function AuditView({ initialMode }) {
   const logsEndRef = useRef(null);
 
   useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (logsEndRef.current && typeof logsEndRef.current.scrollIntoView === 'function') {
+      logsEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [logs]);
 
   // Charger les modules Metasploit disponibles
@@ -142,40 +144,21 @@ export default function AuditView({ initialMode }) {
       }
     } catch (e) {
       addLog(`[ERREUR] ${e.message}`);
-      await simulateLocalSqlmap();
+      addLog(`[ERREUR] API SQLMap inaccessible. Vérifiez que le service backend est disponible.`);
+      setIsRunning(false);
     }
   };
 
-  const simulateLocalSqlmap = async () => {
-    const steps = ['Testing connection...', 'WAF/IDS check...', 'Parameter id is injectable...', 'MySQL error-based...', 'MySQL time-blind...', 'PostgreSQL boolean-blind...', 'MSSQL stacked queries...', 'Fetching banner...', 'Enumerating databases...', 'Fetching user...'];
-    for (let i = 0; i < steps.length; i++) {
-      await new Promise((r) => setTimeout(r, 300));
-      setProgress(Math.round(((i + 1) / steps.length) * 95));
-      addLog(`[${Math.round(((i + 1) / steps.length) * 95)}%] ${steps[i]}`);
-    }
-    const fakeResult = {
-      scan_id: crypto.randomUUID(), url: sqlUrl, is_vulnerable: true,
-      vulnerabilities: [
-        { parameter: 'id', method: 'GET', technique: 'error_based', payload: "1 AND 1=2 UNION SELECT 1--", db_type: 'MySQL', db_version: '8.0.35', confidence: 0.95, description: 'Error-based SQL injection.' },
-        { parameter: 'search', method: 'GET', technique: 'boolean_blind', payload: "admin' AND '1'='1", db_type: 'PostgreSQL', db_version: '15.4', confidence: 0.88, description: 'Blind SQL injection.' },
-      ],
-      db_info: { host: sqlUrl.split('//')[1]?.split('/')[0] || sqlUrl, db_type: 'MySQL', db_version: '8.0.35', current_user: 'db_admin@localhost', current_database: 'app_database', databases: [{ name: 'app_database', tables_count: 42 }] },
-      mitre_mapping: [{ tactic: 'Initial Access', technique: 'T1190 - Exploit Public-Facing Application' }],
-      duration_seconds: 12.4, total_requests: 847,
-    };
-    addLog('[VULNÉRABILITÉ] 2 injection(s) SQL détectée(s) !');
-    setIsRunning(false); setProgress(100); setResults({ ...fakeResult, type: 'sqlmap' });
-  };
-
-  const runStandardScan = async () => {
-    const modeLabel = mode === 'scan' ? 'Scan de ports' : `Bruteforce ${bfService}`;
-    const parsedEntries = mode === 'scan' ? parsePortsInput(portsInput, target) : [];
+  const runStandardScan = async (overrideMode) => {
+    const effectiveMode = overrideMode || mode;
+    const modeLabel = effectiveMode === 'scan' ? 'Scan de ports' : `Bruteforce ${bfService}`;
+    const parsedEntries = effectiveMode === 'scan' ? parsePortsInput(portsInput, target) : [];
     const allTargets = parsedEntries.length > 0 ? parsedEntries.map(e => e.target) : parseTargets(target);
 
     addLog(`Démarrage de la campagne d'audit autorisé - Cibles: ${allTargets.join(', ')}`);
     addLog(`Type: ${modeLabel}`);
     // Déterminer les techniques MITRE associées à ce type d'audit
-    const mitreTechniques = mode === 'scan'
+    const mitreTechniques = effectiveMode === 'scan'
       ? [{ id: 'T1046', name: 'Network Service Scanning', tactic: 'Reconnaissance' }, { id: 'T1595', name: 'Active Scanning', tactic: 'Reconnaissance' }]
       : [{ id: 'T1110.001', name: 'Password Guessing', tactic: 'Credential Access' }];
     addLog('Vérification des règles d\'engagement...');
@@ -186,7 +169,7 @@ export default function AuditView({ initialMode }) {
           name: `Audit: ${modeLabel} sur ${allTargets.join(',')}`,
           targets: allTargets,
           scope_id: selectedScopeId || 'default-scope',
-          ports: mode === 'scan' ? (parsedEntries.length > 0 ? parsedEntries.flatMap(e => e.ports) : portsInput.split(',').map(p => parseInt(p.trim())).filter(p => !isNaN(p))) : [22],
+          ports: effectiveMode === 'scan' ? (parsedEntries.length > 0 ? parsedEntries.flatMap(e => e.ports) : portsInput.split(',').map(p => parseInt(p.trim())).filter(p => !isNaN(p))) : [22],
           dry_run: false,
           mitre_techniques: mitreTechniques,
         }),
@@ -197,7 +180,7 @@ export default function AuditView({ initialMode }) {
     setProgress(15);
     addLog('[OK] Périmètre validé.');
 
-    if (mode === 'scan') {
+    if (effectiveMode === 'scan') {
       try {
         addLog(`Phase 1: Scan réseau réel via nmap sur ${allTargets.join(', ')}...`);
 
@@ -338,19 +321,9 @@ export default function AuditView({ initialMode }) {
         addLog(`\n[FIN] Scan réseau terminé — ${scanData.total_hosts} hôte(s), ${scanData.total_open_ports} port(s) ouvert(s).`);
         setIsRunning(false);
       } catch (e) {
-        addLog(`[ERREUR] Scan réseau réel: ${e.message}. Mode dégradé...`);
-        // Fallback simulation si l'API n'est pas disponible
-        for (const entry of parsedEntries.length > 0 ? parsedEntries : [{ target: target, ports: portsInput.split(',').map(p => parseInt(p.trim())).filter(p => !isNaN(p)) }]) {
-          await new Promise((r) => setTimeout(r, 600));
-          addLog(`[OK] Scan de ${entry.target} — ports: ${entry.ports.join(', ')}`);
-          for (const port of entry.ports.slice(0, 3)) {
-            addLog(`  Port ${port}/TCP (${port === 22 ? 'SSH' : port === 80 ? 'HTTP' : port === 443 ? 'HTTPS' : 'Service'}) : OUVERT`);
-          }
-        }
-        setProgress(100);
-        addLog(`[FIN] Scan terminé (mode dégradé).`);
+        addLog(`[ERREUR] Scan réseau réel: ${e.message}`);
+        addLog(`[ERREUR] API de scan réseau inaccessible. Vérifiez que le service backend est disponible.`);
         setIsRunning(false);
-        setResults({ type: 'scan', target: allTargets.join(', '), timestamp: new Date().toLocaleString(), details: allTargets.flatMap(t => [{ target: t, port: 22, protocol: 'TCP', service: 'SSH', banner: 'SSH-2.0-OpenSSH_8.9p1', cves: ['CVE-2023-48795'], severity: 'Moyenne', mitre: 'T1046' }, { target: t, port: 80, protocol: 'TCP', service: 'HTTP', banner: 'nginx/1.18.0', cves: ['CVE-2021-23017'], severity: 'Faible', mitre: 'T1190' }]), mitreMapping: [{ tactic: 'Reconnaissance', technique: 'T1595 - Active Scanning' }] });
       }
     } else {
       const users = bfUsernames.split(',').map(u => u.trim()).filter(Boolean);
@@ -405,29 +378,9 @@ export default function AuditView({ initialMode }) {
           throw new Error('API bruteforce error');
         }
       } catch (e) {
-        addLog(`[ERREUR] Bruteforce réel: ${e.message}. Mode simulation...`);
-        // Fallback simulation
-        await new Promise((r) => setTimeout(r, 500));
-        let attempt = 0, found = false, successCreds = null;
-        const runAttempts = () => {
-          if (attempt < users.length * passes.length && !found) {
-            const uIdx = Math.floor(attempt / passes.length);
-            const pIdx = attempt % passes.length;
-            addLog(`Tentative [${users[uIdx]}:${passes[pIdx]}] sur ${bfService} ...`);
-            if ((users[uIdx] === 'admin' && passes[pIdx] === 'admin') || (uIdx === users.length - 1 && pIdx === passes.length - 1 && !found)) { found = true; successCreds = { user: users[uIdx], pass: passes[pIdx] }; }
-            attempt++;
-            setProgress(Math.min(90, Math.floor((attempt / (users.length * passes.length)) * 90)));
-            setTimeout(runAttempts, 200);
-          } else {
-            setProgress(100);
-            if (found) addLog(`[ALERTE] Accès: ${successCreds.user} / ${successCreds.pass}`);
-            else addLog('[INFO] Aucun accès trouvé.');
-            addLog('[FIN] Audit terminé (simulation).');
-            setIsRunning(false);
-            setResults({ type: 'bruteforce', target: allTargets.join(', '), service: bfService, timestamp: new Date().toLocaleString(), success: found, credentials: successCreds, attemptsCount: attempt, mitreMapping: [{ tactic: 'Credential Access', technique: 'T1110.001 - Password Guessing' }] });
-          }
-        };
-        setTimeout(runAttempts, 500);
+        addLog(`[ERREUR] Bruteforce réel: ${e.message}`);
+        addLog(`[ERREUR] API de bruteforce inaccessible. Vérifiez que le service backend est disponible.`);
+        setIsRunning(false);
       }
     }
   };
@@ -442,32 +395,48 @@ export default function AuditView({ initialMode }) {
 
     // Phase 1 : Scan de ports
     addLog('── Phase 1/3 : Scan & Découverte ──');
-    setMode('scan');
-    await runStandardScan();
+    await runStandardScan('scan');
 
-    // Phase 2 : Brute-force (boucle asynchrone)
+    // Phase 2 : Brute-force (via API)
     addLog('');
     addLog('── Phase 2/3 : Audit d\'Accès ──');
-    setMode('bruteforce');
     const bfTargets = parseTargets(target);
     const users = bfUsernames.split(',').map(u => u.trim()).filter(Boolean);
     const passes = bfPasswords.split(',').map(p => p.trim()).filter(Boolean);
     addLog(`Brute-force ${bfService} sur ${bfTargets.join(', ')}`);
     addLog(`Seuils: ${users.length * passes.length} tentatives.`);
-    await new Promise((r) => setTimeout(r, 500));
-    let found = false, successCreds = null;
-    for (let attempt = 0; attempt < users.length * passes.length && !found; attempt++) {
-      const uIdx = Math.floor(attempt / passes.length);
-      const pIdx = attempt % passes.length;
-      addLog(`Tentative [${users[uIdx]}:${passes[pIdx]}]`);
-      if ((users[uIdx] === 'admin' && passes[pIdx] === 'admin') || (uIdx === users.length - 1 && pIdx === passes.length - 1 && !found)) {
-        found = true; successCreds = { user: users[uIdx], pass: passes[pIdx] };
+    try {
+      const bfRes = await fetch(`${apiUrl}/api/bruteforce/start`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host: bfTargets[0],
+          service: bfService,
+          port: bfService === 'SSH' ? 22 : bfService === 'FTP' ? 21 : 80,
+          usernames: users,
+          passwords: passes,
+          delay_ms: 300,
+          max_attempts: users.length * passes.length,
+        }),
+      });
+      if (bfRes.ok) {
+        const bfData = await bfRes.json();
+        for (const logLine of bfData.logs || []) {
+          addLog(logLine);
+        }
+        if (bfData.success) {
+          addLog(`[ALERTE SÉCURITÉ] Accès validé: ${bfData.credentials.user} / ${bfData.credentials.pass}`);
+        } else if (bfData.error) {
+          addLog(`[ERREUR] ${bfData.error}`);
+        }
+        addLog(`[OK] Bruteforce terminé — ${bfData.attempts} tentatives en ${bfData.duration_seconds?.toFixed(1)}s.`);
+      } else {
+        const err = await bfRes.json();
+        addLog(`[ERREUR] ${err.detail || 'Échec du bruteforce'}`);
       }
-      setProgress(Math.min(90, Math.floor((attempt / (users.length * passes.length)) * 60 + 20)));
-      await new Promise((r) => setTimeout(r, 120));
+    } catch (e) {
+      addLog(`[ERREUR] ${e.message}`);
+      addLog(`[ERREUR] API de bruteforce inaccessible. Vérifiez que le service backend est disponible.`);
     }
-    if (found) addLog(`[ALERTE] Accès: ${successCreds.user} / ${successCreds.pass}`);
-    else addLog('[INFO] Aucun accès trouvé.');
     addLog('[OK] Phase 2 terminée.');
 
     // Phase 3 : SQLMap
@@ -475,7 +444,7 @@ export default function AuditView({ initialMode }) {
     addLog('── Phase 3/3 : sqlmap ──');
     setMode('sqlmap');
     addLog(`Scan SQLi sur ${sqlUrl}`);
-    await simulateLocalSqlmap();
+    await runSqlmapScan();
     addLog('');
     addLog('═══════════════════════════════════════');
     addLog('  AUDIT COMPLET TERMINÉ');
@@ -515,21 +484,9 @@ export default function AuditView({ initialMode }) {
       }
     } catch (e) {
       addLog(`[ERREUR] ${e.message}`);
-      // Fallback simulation
-      setIsRunning(false); setProgress(100);
-      setResults({
-        type: 'wifi', status: 'degraded', scan_id: crypto.randomUUID(),
-        wifi_networks: [
-          { ssid: 'Livebox-1234', bssid: 'A0:F1:C2:34:56:78', channel: 6, signal_dbm: -45, encryption: 'WPA2' },
-          { ssid: 'Freebox-ABCD', bssid: 'E4:5F:01:AB:CD:EF', channel: 1, signal_dbm: -62, encryption: 'WPA2' },
-        ],
-        wired_devices: [
-          { ip: '192.168.1.1', mac: 'A0:F1:C2:34:56:78', vendor: 'Sagemcom', hostname: 'router.home' },
-          { ip: '192.168.1.50', mac: 'B8:CA:3A:98:76:54', vendor: 'Intel', hostname: 'workstation' },
-        ],
-        total_wifi: 2, total_wired: 2, duration_seconds: 3.2,
-        error: e.message,
-      });
+      addLog(`[ERREUR] API Wi-Fi inaccessible. Vérifiez que le service backend est disponible.`);
+      setIsRunning(false);
+      setProgress(100);
     }
   };
 
@@ -597,26 +554,9 @@ export default function AuditView({ initialMode }) {
       }
     } catch (e) {
       addLog(`[ERREUR] ${e.message}`);
-      // Fallback simulation
-      setIsRunning(false); setProgress(100);
-      const fakeMsfResult = {
-        scan_id: crypto.randomUUID(), target: msfTarget, status: 'completed',
-        module_type: msfModuleType, module: msfModuleName,
-        modules_used: [{ name: msfModuleName, type: msfModuleType }],
-        results: [
-          { type: 'exploit_success', module: msfModuleName, session_id: `MSS-${crypto.randomUUID().slice(0,8).toUpperCase()}`,
-            session_type: 'meterpreter', platform: 'linux', description: `Exploit réussi sur ${msfTarget}` },
-          { type: 'system_info', hostname: msfTarget, os: 'Linux 5.15.0-kali6-amd64', users: ['root', 'admin'] },
-        ],
-        session_info: { session_id: `MSS-${crypto.randomUUID().slice(0,8).toUpperCase()}`, type: 'meterpreter', platform: 'linux', username: 'root' },
-        mitre_mapping: [
-          { id: 'T1190', name: 'Exploit Public-Facing Application', tactic: 'Initial Access', modules: [msfModuleName] },
-          { id: 'T1059', name: 'Command and Scripting Interpreter', tactic: 'Execution', modules: [msfModuleName] },
-        ],
-        duration_seconds: 3.7,
-        error: e.message,
-      };
-      setResults({ ...fakeMsfResult, type: 'msf' });
+      addLog(`[ERREUR] API Metasploit inaccessible. Vérifiez que le service backend est disponible.`);
+      setIsRunning(false);
+      setProgress(100);
     }
   };
 
@@ -709,19 +649,9 @@ export default function AuditView({ initialMode }) {
       }
     } catch (e) {
       addLog(`[ERREUR] ${e.message}`);
-      // Fallback simulation
-      setIsRunning(false); setProgress(100);
-      setResults({
-        type: 'ip', status: 'degraded', target: ipTarget, scan_id: crypto.randomUUID(),
-        geo: { ip: ipTarget, country: 'France', country_code: 'FR', region: 'Île-de-France', city: 'Paris', latitude: 48.8566, longitude: 2.3522, isp: 'Free SAS', org: 'Free SAS', asn: 'AS12345', timezone: 'Europe/Paris' },
-        rDNS: 'dns.google',
-        whois: { domain: ipTarget, registrar: 'MarkMonitor Inc.', creation_date: '1997-09-15', expiration_date: '2028-09-14', name_servers: ['ns1.google.com', 'ns2.google.com', 'ns3.google.com', 'ns4.google.com'] },
-        reputation: { ip: ipTarget, is_vpn: false, is_proxy: false, is_tor: false, is_datacenter: true, is_malicious: false, risk_score: 5, source: 'simulated' },
-        open_ports: [{ port: 53, protocol: 'tcp', state: 'open', service: 'DNS' }, { port: 80, protocol: 'tcp', state: 'open', service: 'HTTP' }],
-        dns: [{ type: 'A', value: '8.8.8.8', ttl: 300 }],
-        duration_seconds: 4.1,
-        error: e.message,
-      });
+      addLog(`[ERREUR] API de reconnaissance IP inaccessible. Vérifiez que le service backend est disponible.`);
+      setIsRunning(false);
+      setProgress(100);
     }
   };
 
@@ -767,14 +697,8 @@ export default function AuditView({ initialMode }) {
         addLog(`[ERREUR] ${err.detail || 'Échec de la requête'}`);
       }
     } catch (e) {
-      // Fallback local
-      addLog(`[OK] Requête simulée — 3 résultat(s)`);
-      setSqlQueryResult({
-        query: sqlQueryText, query_type: 'SELECT',
-        columns: ['id', 'username', 'role'],
-        rows: [['1', 'admin', 'admin'], ['2', 'user01', 'user'], ['3', 'backup', 'service']],
-        rows_count: 3, status: 'completed',
-      });
+      addLog(`[ERREUR] ${e.message}`);
+      addLog(`[ERREUR] API de requête SQL inaccessible. Vérifiez que le service backend est disponible.`);
     }
   };
 
@@ -802,9 +726,8 @@ export default function AuditView({ initialMode }) {
         addLog(`[ERREUR] ${err.detail || "Échec de l'export"}`);
       }
     } catch (e) {
-      // Fallback local
-      addLog(`[OK] Export simulé (${exportFormat})`);
-      setExportResult({ format: exportFormat, content: `# Export simulé de ${exportTable}\n# Format: ${exportFormat}\n# 3 enregistrements` });
+      addLog(`[ERREUR] ${e.message}`);
+      addLog(`[ERREUR] API d'export SQL inaccessible. Vérifiez que le service backend est disponible.`);
     }
   };
 
@@ -830,9 +753,8 @@ export default function AuditView({ initialMode }) {
         addLog(`[ERREUR] ${err.detail || 'Échec de la modification'}`);
       }
     } catch (e) {
-      // Fallback local
-      addLog(`[OK] Modification simulée — 1 ligne(s) affectée(s)`);
-      setModifyResult({ action: modifyAction.toLowerCase(), rows_affected: 1, status: 'completed' });
+      addLog(`[ERREUR] ${e.message}`);
+      addLog(`[ERREUR] API de modification SQL inaccessible. Vérifiez que le service backend est disponible.`);
     }
   };
 
@@ -1528,7 +1450,7 @@ export default function AuditView({ initialMode }) {
           <div className="border-b border-white/[0.06] bg-[#1a1a2e]/90 px-5 py-3 flex justify-between items-center shrink-0">
             <span className="text-[11px] font-mono font-semibold text-slate-400 flex items-center gap-2">
               <Terminal className="h-3.5 w-3.5 text-[#667eea]" /> CONSOLE
-              {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-[#667eea] animate-pulse ml-1" />}
+              {isRunning && <span className="w-1.5 h-1.5 rounded-full bg-[#667eea] ml-1" />}
             </span>
             <div className="flex gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-rose-500/30 border border-rose-500/40" title="Fermer" />
@@ -2316,7 +2238,7 @@ export default function AuditView({ initialMode }) {
                       } compact />
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
-                    {results.details.map((p) => {
+                    {(results.details || []).map((p) => {
                       const sevClass = p.severity === 'Critique' ? 'badge-rose' :
                         p.severity === 'Élevée' ? 'badge-amber' :
                         p.severity === 'Moyenne' ? 'badge-amber' :

@@ -1,50 +1,27 @@
-# Équipe d'ingénierie - Plateforme d'Analyse Réseau
+# Équipe d'ingénierie — Plateforme Globale & Microservices OSINT
 
-L'équipe est organisée selon un flux de traitement strict pour concevoir l'application de reconnaissance.
+L'équipe est organisée selon un flux de traitement en microservices pour concevoir une boîte à outils OSINT (Open Source Intelligence) hautement résiliente et directement opérationnelle sur le terrain.
 
 ## Agents Principaux
 
 ### Gestion de projet & Architecture
-1. **scrum-master (Principal) :** Chef de projet technique. Gère le cycle de vie, découpe le cahier des charges (`message.txt`) et attribue les objectifs via l'action `task`.
-2. **cybersecurity-engineer (Subagent) :** Security Tech Lead. Modélise la logique d'audit (Scans, CVE, MITRE ATT&CK) et fournit ses spécifications à l'ingénieur logiciel.
+1. **scrum-master (Principal) :** Chef de projet technique. Il traduit le besoin fonctionnel en tickets, orchestre le pipeline, valide la DoD et gère les fusions autonomes sur la branche principale.
 
-### Développement
-3. **software-engineer (Subagent) :** Développeur Fullstack. Code l'API FastAPI, le stockage MongoDB et l'interface Tailwind CSS.
-4. **backend-python-dev (Subagent) :** Développeur backend Python spécialisé dans les tâches de développement backend.
-5. **network-engineer (Subagent) :** Spécialiste des scans réseau. Intègre nmap et outils de découverte réseau dans le backend Python/FastAPI.
-6. **vulnerability-researcher (Subagent) :** Spécialiste CVE & MITRE. Intègre les bases de vulnérabilités CVE et le mapping MITRE ATT&CK.
+### Spécialistes Cyber & Collecte de Données (Microservices)
+2. **network-engineer (Subagent) :** Expert infrastructure et Scans. Responsable du microservice d'investigation IP, de géolocalisation réelle et de collecte DNS/Whois.
+3. **vulnerability-researcher (Subagent) :** Expert Breach Intel. Responsable du microservice d'analyse des fuites de données publiques (Breach & Leaks Lookup).
+4. **software-engineer (Subagent) :** Ingénieur Core Backend. Développe l'architecture découplée, le stockage des rapports et le microservice d'analyse des réseaux sociaux.
 
-### Qualité & Test
-7. **qa-tester (Subagent) :** QA Engineer Senior. Conçoit et exécute la stratégie de test complète : unitaires, intégration, fonctionnels (E2E) et non-régression avec pytest, pytest-cov, pytest-mock.
-8. **code-quality-agent (Subagent) :** Expert en qualité logicielle. Améliore le typage, le linting (`ruff`), la couverture de tests (`pytest --cov`), refactorise le code complexe et applique les principes SOLID/clean code.
+### Design & Interface Utilisateur
+5. **graphic-designer (Subagent) :** Expert UI/UX Cyber. Crée le Design System "Cyber-Analyste / SOC" obligatoirement basé sur un Thème Sombre Profond.
+6. **ui-designer (Subagent) :** Développeur Frontend React. Assemble le Dashboard en temps réel et l'espace de gestion des rapports (Visualiser, Télécharger, Supprimer).
 
-### Design & UI/UX
-9. **graphic-designer (Subagent) :** Expert UI/UX designer. Crée des interfaces modernes avec le design system toolbox-perso, data visualisation, animations.
-10. **ui-designer (Subagent) :** Architecte et développeur frontend React. Responsable de l'UI/UX, du découpage en composants et de l'intégration des exports.
-
-### Infrastructure & Déploiement
-11. **devops-engineer (Subagent) :** DevOps. Orchestre et déploie l'infrastructure locale sous Docker Compose.
-12. **docker-security-agent (Subagent) :** Expert en sécurisation des conteneurs. Hardène les Dockerfiles, configure les réseaux isolés, ajoute les resource limits, scanne les images avec Trivy.
-
-### Sécurité
-13. **security-hardening-agent (Subagent) :** Expert en sécurisation applicative. Audite le code OWASP, sécurise les endpoints API, implémente les headers de sécurité, vérifie les dépendances et gère les secrets. Utilise `bandit`, `safety`, `npm audit`.
+### Qualité & Sécurité Terrain (DevSecOps)
+7. **qa-tester (Subagent) :** Ingénieur QA. Assure la robustesse des scripts de collecte face au Rate Limiting et aux pannes des sources externes.
+8. **code-quality-agent (Subagent) :** Expert Qualité Logicielle. Garantit la modularité et la propreté du code des microservices.
+9. **docker-security-agent (Subagent) :** DevOps Container Security. Isole chaque microservice dans son propre conteneur Docker étanche.
+10. **security-hardening-agent (Subagent) :** Expert Sécurité Applicative. Sécurise les clés d'API OSINT et empêche la fuite de métadonnées de l'analyste sur le terrain.
 
 ---
 
-## Vue d'ensemble des flux de travail
-
-```
-Scrum Master (orchestrateur)
-    │
-    ├── Cybersecurity Engineer    →  Modélisation sécurité (CVE, MITRE)
-    ├── Vulnerability Researcher  →  Bases CVE, scoring CVSS
-    ├── Network Engineer          →  Scans réseau (nmap)
-    ├── Software Engineer         →  API + Frontend
-    ├── UI Designer               →  Composants React
-    ├── Graphic Designer          →  Design system, data-viz
-    ├── QA Tester                 →  Tests (pytest, coverage)
-    ├── Code Quality Agent        →  Linting, typage, refacto
-    ├── DevOps Engineer           →  Docker Compose
-    ├── Docker Security Agent     →  Hardening conteneurs
-    └── Security Hardening Agent  →  OWASP, dépendances
-```
+## Flux de Travail et Découpage des Microservices

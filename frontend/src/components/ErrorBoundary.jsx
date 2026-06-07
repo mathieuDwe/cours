@@ -18,19 +18,19 @@ export default class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center p-6" style={{background: 'linear-gradient(135deg, #1e3c72 0%, #2a5298 100%)'}}>
-          <div className="max-w-md text-center bg-white rounded-2xl p-10 shadow-lg">
-            <div className="mx-auto w-16 h-16 rounded-2xl flex items-center justify-center mb-5" style={{background: 'linear-gradient(135deg, #fa709a, #fee140)'}}>
-              <AlertTriangle className="h-8 w-8 text-white" />
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#0a0a0a]">
+          <div className="max-w-md text-center cyber-card p-10">
+            <div className="mx-auto w-16 h-16 rounded-lg flex items-center justify-center mb-5 bg-[rgba(255,0,64,0.1)] border border-[rgba(255,0,64,0.3)]">
+              <AlertTriangle className="h-8 w-8 text-[#ff0040]" />
             </div>
-            <h2 className="text-xl font-bold text-[#1e3c72] mb-2">Erreur d'application</h2>
-            <p className="text-sm text-[#666] mb-5">Un problème est survenu lors du rendu.</p>
-            <div className="bg-[#f8f9fa] border border-[#e9ecef] rounded-xl p-4 mb-5 text-left">
-              <p className="text-[12px] text-[#dc3545] font-mono break-all">{this.state.error?.message || 'Erreur inconnue'}</p>
+            <h2 className="text-xl font-bold text-[#ff0040] mb-2 uppercase tracking-wider">Erreur application</h2>
+            <p className="text-sm text-[#c0c0c0] mb-5">Un probleme est survenu lors du rendu.</p>
+            <div className="cyber-card p-4 mb-5 text-left">
+              <p className="text-xs text-[#ff0040] font-mono break-all">{this.state.error?.message || 'Erreur inconnue'}</p>
             </div>
             <button
               onClick={() => window.location.reload()}
-              className="btn-primary"
+              className="cyber-btn cyber-btn-blue"
             >
               <RefreshCw className="h-4 w-4" /> Recharger la page
             </button>

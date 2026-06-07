@@ -1,15 +1,13 @@
 /**
- * NetworkGraph — Visualisation SVG du réseau scanné.
- * Affiche les hôtes découverts sous forme de badges avec leurs ports ouverts.
+ * NetworkGraph -- Visualisation SVG du reseau scanné.
+ * Affiche les hotes decouverts sous forme de badges avec leurs ports ouverts.
  * Robuste : accepte les formats "hosts nmap" ET "details flatten" du scan.
  */
 import React, { useState } from 'react';
 
 function normalizeHosts(raw) {
   if (!raw || !Array.isArray(raw)) return [];
-  // Format nmap : { ip, hostname, status, ports: [{port, state, service}] }
   if (raw.length > 0 && raw[0].ip) return raw;
-  // Format details flatten : { target, port, service, ... } → on regroupe par target
   const map = {};
   for (const d of raw) {
     if (!d.target) continue;
@@ -21,10 +19,10 @@ function normalizeHosts(raw) {
 
 function getHostColor(host) {
   const openPorts = (host.ports || []).filter(p => p.state === 'open').length;
-  if (openPorts === 0) return '#6c757d';
-  if (openPorts <= 3) return '#28a745';
-  if (openPorts <= 10) return '#ffc107';
-  return '#dc3545';
+  if (openPorts === 0) return '#606060';
+  if (openPorts <= 3) return '#00ff41';
+  if (openPorts <= 10) return '#ffaa00';
+  return '#ff0040';
 }
 
 export default function NetworkGraph({ hosts = [], compact = false }) {
@@ -33,14 +31,14 @@ export default function NetworkGraph({ hosts = [], compact = false }) {
 
   if (normHosts.length === 0) {
     return (
-      <div className="bg-white rounded-xl shadow-sm border border-[#e9ecef] p-5">
-        <h3 className="text-xs font-bold text-[#667eea] mb-2 flex items-center gap-2">
-          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <div className="cyber-card p-2">
+        <h3 className="text-[10px] font-bold text-[#0040ff] mb-1 flex items-center gap-1.5 uppercase tracking-wider">
+          <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4m10-10h-4M6 12H2"/>
           </svg>
-          Topologie Réseau
+          Topologie Reseau
         </h3>
-        <p className="text-center py-6 text-[#999] text-xs">Aucun hôte à afficher</p>
+        <p className="text-center py-3 text-[#606060] text-[9px]">Aucun hote a afficher</p>
       </div>
     );
   }
@@ -49,21 +47,20 @@ export default function NetworkGraph({ hosts = [], compact = false }) {
   const maxPorts = Math.max(...normHosts.map(h => (h.ports || []).length), 1);
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-[#e9ecef] p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-xs font-bold text-[#667eea] flex items-center gap-2">
-          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <div className="cyber-card p-2">
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-[10px] font-bold text-[#0040ff] flex items-center gap-1.5 uppercase tracking-wider">
+          <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4m10-10h-4M6 12H2"/>
           </svg>
-          Topologie Réseau
+          Topologie Reseau
         </h3>
-        <span className="text-[10px] text-[#999]">
-          {normHosts.length} hôte{normHosts.length > 1 ? 's' : ''} · {openTotal} port{openTotal > 1 ? 's' : ''} ouvert{openTotal > 1 ? 's' : ''}
+        <span className="text-[9px] text-[#606060]">
+          {normHosts.length} hote{normHosts.length > 1 ? 's' : ''} - {openTotal} port{openTotal > 1 ? 's' : ''} ouvert{openTotal > 1 ? 's' : ''}
         </span>
       </div>
 
-      {/* Grille d'hôtes */}
-      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+      <div className="grid gap-1.5 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
         {normHosts.slice(0, 12).map((host, idx) => {
           const openPorts = (host.ports || []).filter(p => p.state === 'open');
           const color = getHostColor(host);
@@ -72,87 +69,78 @@ export default function NetworkGraph({ hosts = [], compact = false }) {
           return (
             <div key={host.ip || idx}
               onClick={() => setSelectedHost(isSelected ? null : host.ip)}
-              className={`relative group cursor-pointer rounded-xl border transition-all duration-200 p-3 ${
-                isSelected
-                  ? 'border-[#667eea] bg-[#e7f3ff] shadow-sm'
-                  : 'border-[#e9ecef] bg-[#f8f9fa] hover:border-[#667eea]/30 hover:bg-white'
+              className={`relative group cursor-pointer cyber-card p-1.5 ${
+                isSelected ? 'border-[#0040ff] shadow-[0_0_10px_rgba(0,64,255,0.15)]' : ''
               }`}
             >
-              {/* En-tête hôte */}
-              <div className="flex items-center gap-2 mb-2">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${host.status === 'up' ? 'bg-[#28a745] shadow-[0_0_6px_rgba(40,167,69,0.5)]' : 'bg-[#6c757d]'}`} />
-                <span className="text-[11px] font-mono font-bold text-[#333] truncate">{host.ip}</span>
+              <div className="flex items-center gap-1 mb-1">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${host.status === 'up' ? 'bg-[#00ff41] shadow-[0_0_4px_rgba(0,255,65,0.4)]' : 'bg-[#606060]'}`} />
+                <span className="text-[9px] font-mono font-bold text-[#c0c0c0] truncate">{host.ip}</span>
                 {host.hostname && host.hostname !== host.ip && (
-                  <span className="text-[9px] text-[#999] truncate hidden sm:inline">{host.hostname}</span>
+                  <span className="text-[7px] text-[#606060] truncate hidden sm:inline">{host.hostname}</span>
                 )}
               </div>
 
-              {/* Ports ouverts en badges */}
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap gap-0.5">
                 {openPorts.slice(0, 6).map((p, pi) => (
                   <span key={pi}
-                    className="text-[9px] px-1.5 py-0.5 rounded-md bg-[#d4edda] text-[#155724] border border-[#c3e6cb] font-mono"
+                    className="cyber-badge-green text-[7px] font-mono px-1 py-0"
                     title={`${p.service || '?'} (${p.product || ''} ${p.version || ''})`}
                   >
                     {p.port}/{p.protocol?.toLowerCase() || 'tcp'}
                   </span>
                 ))}
                 {openPorts.length > 6 && (
-                  <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-[#e9ecef] text-[#666] border border-[#dee2e6] font-mono">
-                    +{openPorts.length - 6}
-                  </span>
+                  <span className="cyber-badge text-[7px] font-mono px-1 py-0">+{openPorts.length - 6}</span>
                 )}
               </div>
 
-              {/* Barre de remplissage proportionnelle */}
-              <div className="mt-2 h-1 bg-[#e9ecef] rounded-full overflow-hidden">
+              <div className="mt-1 h-0.5 bg-[rgba(255,255,255,0.05)] rounded-full overflow-hidden">
                 <div className="h-full rounded-full transition-all duration-500" style={{
                   width: `${((host.ports || []).length / maxPorts) * 100}%`,
                   background: `linear-gradient(90deg, ${color}66, ${color})`
                 }} />
               </div>
 
-              {/* OS si détecté */}
               {host.os?.name && (
-                <div className="mt-1.5 text-[8px] text-[#999] font-mono truncate">{host.os.name}</div>
+                <div className="mt-0.5 text-[7px] text-[#606060] font-mono truncate">{host.os.name}</div>
               )}
             </div>
           );
         })}
       </div>
 
-      {/* Panneau de détails si hôte sélectionné */}
       {selectedHost && (
-        <div className="mt-4 p-4 rounded-xl bg-[#e7f3ff] border border-[#667eea]/20 animate-fadeInUp">
+        <div className="mt-2 p-2 cyber-card border-[#0040ff]">
           {(() => {
             const host = normHosts.find(h => h.ip === selectedHost);
             if (!host) return null;
             const openPorts = (host.ports || []).filter(p => p.state === 'open');
             return (
               <>
-                <div className="flex items-center justify-between mb-3">
-                  <h4 className="text-sm font-bold text-[#1e3c72]">
-                    Détails — {host.ip}
-                    {host.hostname && <span className="text-[#666] font-normal ml-2">({host.hostname})</span>}
+                <div className="flex items-center justify-between mb-1.5">
+                  <h4 className="text-[11px] font-bold text-[#ff0040] uppercase tracking-wider">
+                    Details - {host.ip}
+                    {host.hostname && <span className="text-[#606060] font-normal ml-1.5">({host.hostname})</span>}
                   </h4>
-                  <button onClick={() => setSelectedHost(null)} className="text-[10px] text-[#999] hover:text-[#333] transition-colors">
-                    ✕ Fermer
+                  <button onClick={() => setSelectedHost(null)} className="text-[9px] text-[#606060] hover:text-[#ff0040] transition-colors">
+                    X Fermer
                   </button>
                 </div>
                 {openPorts.length === 0 ? (
-                  <p className="text-xs text-[#666]">Aucun port ouvert détecté</p>
+                  <p className="text-[10px] text-[#c0c0c0]">Aucun port ouvert detecte</p>
                 ) : (
-                  <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                  <div className="grid gap-1.5 grid-cols-2 sm:grid-cols-3">
                     {openPorts.map((p, pi) => (
-                      <div key={pi} className="rounded-lg border border-[#dee2e6] bg-white p-2.5 text-[10px]">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-[#667eea] font-bold">{p.port}/{p.protocol}</span>
-                          <span className="text-[#666]">{p.service || '?'}</span>
+                      <div key={pi} className="cyber-card p-1.5 text-[9px]">
+                        <div className="flex items-center justify-between mb-0.5">
+                          <span className="text-[#0040ff] font-bold">{p.port}/{p.protocol}</span>
+                          <span className="text-[#606060]">{p.service || '?'}</span>
                         </div>
                         {(p.product || p.version) && (
-                          <p className="text-[#333] truncate">{p.product} {p.version}</p>
+                          <p className="text-[#c0c0c0] truncate text-[8px]">{p.product} {p.version}</p>
                         )}
-                        {p.extrainfo && <p className="text-[#999] truncate">{p.extrainfo}</p>}
+                        {p.extrainfo && <p className="text-[#606060] truncate text-[8px]">{p.extrainfo}</p>}
                       </div>
                     ))}
                   </div>
@@ -163,14 +151,13 @@ export default function NetworkGraph({ hosts = [], compact = false }) {
         </div>
       )}
 
-      {/* Légende */}
       {!compact && normHosts.length > 0 && (
-        <div className="flex flex-wrap gap-3 mt-4 pt-3 border-t border-[#e9ecef] text-[9px] text-[#999]">
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#28a745]" /> 1-3 ports</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#ffc107]" /> 4-10 ports</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#dc3545]" /> 10+ ports</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#6c757d]" /> Aucun</span>
-          <span className="flex items-center gap-1 ml-auto">Cliquez sur un hôte pour plus de détails</span>
+        <div className="flex flex-wrap gap-1.5 mt-2 pt-1.5 border-t border-[rgba(255,255,255,0.05)] text-[8px] text-[#606060]">
+          <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#00ff41]" /> 1-3 ports</span>
+          <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#ffaa00]" /> 4-10 ports</span>
+          <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#ff0040]" /> 10+ ports</span>
+          <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#606060]" /> Aucun</span>
+          <span className="flex items-center gap-1 ml-auto">Cliquez pour details</span>
         </div>
       )}
     </div>
