@@ -8,6 +8,7 @@ from fastapi import APIRouter
 from app.models.schemas import CveLookupRequest, CveLookupResponse, EnrichScanRequest
 from app.scanners.cve_engine import find_cves_for_services, lookup_cve_nvd
 from app.scanners.mitre_engine import get_mitre_for_service, get_mitre_for_tool, TOOL_TO_MITRE
+from app.scanners.rate_limiter import NVD_LIMITER
 
 router = APIRouter(prefix="/api/vulns", tags=["Vulnerabilities"])
 
@@ -70,28 +71,29 @@ async def get_cve_detail(cve_id: str) -> dict:
         from urllib.parse import quote
         import httpx
         url = f"https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={quote(cve_id_upper)}"
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(url)
-            if resp.status_code == 200:
-                data = resp.json()
-                vulns = data.get("vulnerabilities", [])
-                if vulns:
-                    cve_data = vulns[0].get("cve", {})
-                    descriptions = cve_data.get("descriptions", [])
-                    desc = next((d["value"] for d in descriptions if d["lang"] == "en"), "No description available.")
-                    metrics = cve_data.get("metrics", {})
-                    cvss_score = 0.0
-                    if "cvssMetricV31" in metrics:
-                        cvss_score = metrics["cvssMetricV31"][0]["cvssData"]["baseScore"]
-                    elif "cvssMetricV30" in metrics:
-                        cvss_score = metrics["cvssMetricV30"][0]["cvssData"]["baseScore"]
-                    severity = "Inconnu"
-                    if cvss_score >= 9.0: severity = "Critique"
-                    elif cvss_score >= 7.0: severity = "Élevée"
-                    elif cvss_score >= 4.0: severity = "Moyenne"
-                    elif cvss_score > 0: severity = "Faible"
-                    return {
-                        "id": cve_id_upper, "score": cvss_score, "severity": severity,
+        async with NVD_LIMITER:
+            async with httpx.AsyncClient(timeout=15) as client:
+                resp = await client.get(url)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    vulns = data.get("vulnerabilities", [])
+                    if vulns:
+                        cve_data = vulns[0].get("cve", {})
+                        descriptions = cve_data.get("descriptions", [])
+                        desc = next((d["value"] for d in descriptions if d["lang"] == "en"), "No description available.")
+                        metrics = cve_data.get("metrics", {})
+                        cvss_score = 0.0
+                        if "cvssMetricV31" in metrics:
+                            cvss_score = metrics["cvssMetricV31"][0]["cvssData"]["baseScore"]
+                        elif "cvssMetricV30" in metrics:
+                            cvss_score = metrics["cvssMetricV30"][0]["cvssData"]["baseScore"]
+                        severity = "Inconnu"
+                        if cvss_score >= 9.0: severity = "Critique"
+                        elif cvss_score >= 7.0: severity = "Élevée"
+                        elif cvss_score >= 4.0: severity = "Moyenne"
+                        elif cvss_score > 0: severity = "Faible"
+                        return {
+                            "id": cve_id_upper, "score": cvss_score, "severity": severity,
                         "description": desc[:500], "source": "nvd_api",
                     }
     except Exception:

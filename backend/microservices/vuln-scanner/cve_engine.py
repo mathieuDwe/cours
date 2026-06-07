@@ -6,6 +6,8 @@ from urllib.parse import quote
 
 import httpx
 
+from rate_limiter import NVD_LIMITER
+
 # Embedded CVE database (fallback when NVD is unreachable)
 EMBEDDED_CVE_DB: dict[str, dict[str, Any]] = {
     "OpenSSH": {
@@ -130,8 +132,43 @@ def _parse_version(ver: str) -> float:
 
 
 async def lookup_cve_nvd(product: str, version: str) -> list[dict[str, Any]]:
-    """Query the NVD API for CVEs matching product:version."""
-    # Embedded DB first
+    """Query the NVD API for CVEs matching product:version.
+    Priority: 1. NVD API (official, up-to-date), 2. Embedded DB (fallback).
+    """
+    # 1. NVD API in PRIORITY (official source, always up-to-date)
+    try:
+        encoded_product = quote(product)
+        encoded_version = quote(version)
+        url = (f"https://services.nvd.nist.gov/rest/json/cves/2.0"
+               f"?keywordSearch={encoded_product}%20{encoded_version}&resultsPerPage=10")
+        async with NVD_LIMITER:
+            async with httpx.AsyncClient(timeout=15) as client:
+                resp = await client.get(url)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    cves = []
+                    for vuln in data.get("vulnerabilities", []):
+                        cve_data = vuln.get("cve", {})
+                        cve_id = cve_data.get("id", "")
+                        descriptions = cve_data.get("descriptions", [])
+                        desc = next((d["value"] for d in descriptions if d["lang"] == "en"), "")
+                        metrics = cve_data.get("metrics", {})
+                        cvss_score = 0.0
+                        if "cvssMetricV31" in metrics:
+                            cvss_score = metrics["cvssMetricV31"][0]["cvssData"]["baseScore"]
+                        elif "cvssMetricV30" in metrics:
+                            cvss_score = metrics["cvssMetricV30"][0]["cvssData"]["baseScore"]
+                        severity = _score_to_severity(cvss_score) if cvss_score else "Inconnu"
+                        cves.append({
+                            "id": cve_id, "score": cvss_score, "severity": severity,
+                            "description": desc[:300] if desc else "No description available.",
+                        })
+                    if cves:
+                        return cves
+    except Exception:
+        pass
+
+    # 2. Embedded DB fallback (when NVD API is unreachable or returns no results)
     for prod_name, versions in EMBEDDED_CVE_DB.items():
         if prod_name.lower() == product.lower() or product.lower() in prod_name.lower():
             if version in versions:
@@ -139,37 +176,6 @@ async def lookup_cve_nvd(product: str, version: str) -> list[dict[str, Any]]:
             if versions:
                 best_match = min(versions.keys(), key=lambda v: abs(_parse_version(v) - _parse_version(version)))
                 return versions[best_match]
-
-    # NVD API fallback
-    try:
-        encoded_product = quote(product)
-        encoded_version = quote(version)
-        url = (f"https://services.nvd.nist.gov/rest/json/cves/2.0"
-               f"?keywordSearch={encoded_product}%20{encoded_version}&resultsPerPage=10")
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(url)
-            if resp.status_code == 200:
-                data = resp.json()
-                cves = []
-                for vuln in data.get("vulnerabilities", []):
-                    cve_data = vuln.get("cve", {})
-                    cve_id = cve_data.get("id", "")
-                    descriptions = cve_data.get("descriptions", [])
-                    desc = next((d["value"] for d in descriptions if d["lang"] == "en"), "")
-                    metrics = cve_data.get("metrics", {})
-                    cvss_score = 0.0
-                    if "cvssMetricV31" in metrics:
-                        cvss_score = metrics["cvssMetricV31"][0]["cvssData"]["baseScore"]
-                    elif "cvssMetricV30" in metrics:
-                        cvss_score = metrics["cvssMetricV30"][0]["cvssData"]["baseScore"]
-                    severity = _score_to_severity(cvss_score) if cvss_score else "Inconnu"
-                    cves.append({
-                        "id": cve_id, "score": cvss_score, "severity": severity,
-                        "description": desc[:300] if desc else "No description available.",
-                    })
-                return cves
-    except Exception:
-        pass
     return []
 
 

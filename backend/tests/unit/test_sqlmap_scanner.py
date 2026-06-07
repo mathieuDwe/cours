@@ -263,13 +263,28 @@ class TestRunSqlmapScan:
         assert result["scan_id"] == "test-id"
 
 
+def _setup_scan_in_store(scan_id: str = "test-id") -> None:
+    """Register a minimal scan in SqlmapProgressStore for tests."""
+    SqlmapProgressStore._scans.clear()
+    SqlmapProgressStore.set(scan_id, {
+        "url": "http://test.com/page.php?id=1",
+        "technique": "all",
+        "risk": 1,
+        "level": 1,
+        "data": None,
+        "cookie": None,
+    })
+
+
 class TestRunSqlmapTablesDump:
     """Tests pour run_sqlmap_tables_dump."""
 
     @pytest.mark.unit
     @pytest.mark.asyncio
     async def test_dump_known_table(self, mocker):
-        """L'extraction d'une table connue doit retourner des données."""
+        """L'extraction d'une table connue doit retourner des données (fallback simulation)."""
+        _setup_scan_in_store()
+        mocker.patch("app.scanners.sqlmap_scanner._check_sqlmap_available", return_value=False)
         mocker.patch("asyncio.sleep", return_value=None)
         result = await run_sqlmap_tables_dump(
             scan_id="test-id",
@@ -285,6 +300,8 @@ class TestRunSqlmapTablesDump:
     @pytest.mark.asyncio
     async def test_dump_unknown_table(self, mocker):
         """L'extraction d'une table inconnue doit retourner une ligne par défaut."""
+        _setup_scan_in_store()
+        mocker.patch("app.scanners.sqlmap_scanner._check_sqlmap_available", return_value=False)
         mocker.patch("asyncio.sleep", return_value=None)
         result = await run_sqlmap_tables_dump(
             scan_id="test-id",
@@ -294,6 +311,18 @@ class TestRunSqlmapTablesDump:
         assert result["status"] == "completed"
         assert result["rows_count"] >= 1
 
+    @pytest.mark.unit
+    @pytest.mark.asyncio
+    async def test_dump_no_scan(self):
+        """Sans scan enregistré, doit lever ValueError."""
+        SqlmapProgressStore._scans.clear()
+        with pytest.raises(ValueError, match="not found"):
+            await run_sqlmap_tables_dump(
+                scan_id="nonexistent",
+                db_name="test",
+                table_name="users",
+            )
+
 
 class TestRunSqlmapQuery:
     """Tests pour run_sqlmap_query."""
@@ -301,7 +330,9 @@ class TestRunSqlmapQuery:
     @pytest.mark.unit
     @pytest.mark.asyncio
     async def test_select_query(self, mocker):
-        """Une requête SELECT doit retourner des résultats."""
+        """Une requête SELECT doit retourner des résultats (fallback simulation)."""
+        _setup_scan_in_store()
+        mocker.patch("app.scanners.sqlmap_scanner._check_sqlmap_available", return_value=False)
         mocker.patch("asyncio.sleep", return_value=None)
         result = await run_sqlmap_query(
             scan_id="test-id",
@@ -316,6 +347,8 @@ class TestRunSqlmapQuery:
     @pytest.mark.asyncio
     async def test_insert_query(self, mocker):
         """Une requête INSERT doit retourner rows_affected."""
+        _setup_scan_in_store()
+        mocker.patch("app.scanners.sqlmap_scanner._check_sqlmap_available", return_value=False)
         mocker.patch("random.randint", return_value=1)
         mocker.patch("asyncio.sleep", return_value=None)
         result = await run_sqlmap_query(
@@ -330,6 +363,7 @@ class TestRunSqlmapQuery:
     @pytest.mark.asyncio
     async def test_invalid_query_type(self, mocker):
         """Un type de requête invalide doit retourner une erreur."""
+        _setup_scan_in_store()
         result = await run_sqlmap_query(
             scan_id="test-id",
             database="app_database",
@@ -345,6 +379,8 @@ class TestRunSqlmapExport:
     @pytest.mark.asyncio
     async def test_export_json(self, mocker):
         """L'export au format JSON doit retourner un dictionnaire."""
+        _setup_scan_in_store()
+        mocker.patch("app.scanners.sqlmap_scanner._check_sqlmap_available", return_value=False)
         mocker.patch("asyncio.sleep", return_value=None)
         result = await run_sqlmap_export(
             scan_id="test-id",
@@ -362,7 +398,9 @@ class TestRunSqlmapModify:
     @pytest.mark.unit
     @pytest.mark.asyncio
     async def test_insert_action(self, mocker):
-        """L'action insert doit retourner un nouveau row_id."""
+        """L'action insert doit retourner data_inserted et rows_affected."""
+        _setup_scan_in_store()
+        mocker.patch("app.scanners.sqlmap_scanner._check_sqlmap_available", return_value=False)
         mocker.patch("random.randint", return_value=101)
         mocker.patch("asyncio.sleep", return_value=None)
         result = await run_sqlmap_modify(
@@ -373,12 +411,15 @@ class TestRunSqlmapModify:
             data={"username": "test"},
         )
         assert result["action"] == "insert"
-        assert result["new_row_id"] == "101"
+        assert result["data_inserted"] == {"username": "test"}
+        assert "rows_affected" in result
 
     @pytest.mark.unit
     @pytest.mark.asyncio
     async def test_update_action(self, mocker):
         """L'action update doit retourner rows_affected."""
+        _setup_scan_in_store()
+        mocker.patch("app.scanners.sqlmap_scanner._check_sqlmap_available", return_value=False)
         mocker.patch("random.randint", return_value=2)
         mocker.patch("asyncio.sleep", return_value=None)
         result = await run_sqlmap_modify(
@@ -396,6 +437,7 @@ class TestRunSqlmapModify:
     @pytest.mark.asyncio
     async def test_invalid_action(self, mocker):
         """Une action invalide doit retourner une erreur."""
+        _setup_scan_in_store()
         result = await run_sqlmap_modify(
             scan_id="test-id",
             database="app_database",

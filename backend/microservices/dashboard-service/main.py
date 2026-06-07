@@ -2,6 +2,9 @@
 dashboard-service microservice
 Dashboard aggregation, Campaign/Scope/Audit-log CRUD, config, lab status, and auth.
 """
+import hashlib
+import json
+import os
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 import dataclasses
@@ -21,9 +24,9 @@ from scope_guard import all_targets_authorized
 # JWT Authentication
 # ---------------------------------------------------------------------------
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-SECRET_KEY = "opencode-osint-secret-key-2026"
+SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "opencode-osint-secret-key-2026")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_HOURS = 8
+ACCESS_TOKEN_EXPIRE_HOURS = int(os.environ.get("JWT_EXPIRE_HOURS", "8"))
 security = HTTPBearer(auto_error=False)
 
 class LoginRequest(BaseModel):
@@ -59,6 +62,20 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         return {"username": username, "user_id": payload.get("user_id")}
     except JWTError:
         raise HTTPException(status_code=401, detail="Token invalide")
+
+
+async def get_optional_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Like get_current_user but returns None instead of 401 if no token."""
+    if credentials is None:
+        return None
+    try:
+        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+        username = payload.get("sub")
+        if username is None:
+            return None
+        return {"username": username, "user_id": payload.get("user_id")}
+    except JWTError:
+        return None
 
 # ---------------------------------------------------------------------------
 # In-memory stores (mimicking the original main.py stores)
@@ -173,6 +190,70 @@ async def log_action(action: str, decision: str, target: str | None = None,
         pass
 
 
+# ======================== Campaign Signatures ========================
+
+
+def _compute_signature_hash(campaign_snapshot: dict) -> str:
+    """Compute a SHA256 hash of the campaign snapshot for integrity verification."""
+    raw = json.dumps(campaign_snapshot, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+async def _create_signature(
+    campaign_id: str,
+    sig_type: str,
+    username: str | None = None,
+    user_id: str | None = None,
+    campaign_snapshot: dict | None = None,
+) -> dict:
+    """Create a digital signature for a campaign and store it in MongoDB."""
+    sig_id = str(uuid4())
+    snapshot = dict(campaign_snapshot or {})
+    sig_hash = _compute_signature_hash(snapshot) if snapshot else ""
+
+    signature = {
+        "id": sig_id,
+        "campaign_id": campaign_id,
+        "created_by": username or "system",
+        "created_by_id": user_id or "system",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "type": sig_type,  # "creation" | "start"
+        "campaign_snapshot": snapshot,
+        "hash": sig_hash,
+    }
+    try:
+        db = get_database()
+        await db.campaign_signatures.insert_one(dict(signature))
+    except Exception:
+        pass
+    return signature
+
+
+async def _get_campaign_signatures(campaign_id: str) -> list[dict]:
+    """Retrieve all signatures for a given campaign, newest first."""
+    try:
+        db = get_database()
+        rows = []
+        async for item in (
+            db.campaign_signatures.find({"campaign_id": campaign_id}, {"_id": 0})
+            .sort("created_at", -1)
+        ):
+            rows.append(item)
+        return rows
+    except Exception:
+        return []
+
+
+async def _delete_signature(sig_id: str) -> bool:
+    """Delete a signature by its ID. Returns True if deleted."""
+    try:
+        db = get_database()
+        result = await db.campaign_signatures.delete_one({"id": sig_id})
+        return result.deleted_count > 0
+    except Exception:
+        return False
+
+
 # ======================== Config & Lab ========================
 
 
@@ -242,7 +323,8 @@ async def list_scopes() -> list[dict]:
 
 
 @app.post("/api/campaigns", status_code=status.HTTP_201_CREATED)
-async def create_campaign(payload: dict) -> dict:
+async def create_campaign(payload: dict,
+                           current_user: dict | None = Depends(get_optional_user)) -> dict:
     if len(payload.get("ports", [])) > MAX_PORTS:
         raise HTTPException(status_code=400, detail="Too many ports requested")
 
@@ -283,6 +365,25 @@ async def create_campaign(payload: dict) -> dict:
     except Exception:
         pass
     await log_action("campaign_create", "allowed", campaign_id=campaign["id"])
+
+    # Create a digital signature for this campaign creation
+    snapshot = {
+        "name": campaign["name"],
+        "targets": campaign["targets"],
+        "ports": campaign["ports"],
+        "scope_id": campaign["scope_id"],
+        "dry_run": campaign["dry_run"],
+    }
+    username = current_user.get("username") if current_user else None
+    user_id = current_user.get("user_id") if current_user else None
+    await _create_signature(
+        campaign_id=campaign["id"],
+        sig_type="creation",
+        username=username,
+        user_id=user_id,
+        campaign_snapshot=snapshot,
+    )
+
     return campaign
 
 
@@ -299,23 +400,203 @@ async def list_campaigns() -> list[dict]:
 
 
 @app.post("/api/campaigns/{campaign_id}/start")
-async def start_campaign(campaign_id: str) -> dict:
+async def start_campaign(campaign_id: str,
+                          current_user: dict | None = Depends(get_optional_user)) -> dict:
+    import aiohttp
+    import asyncio
+
     try:
         db = get_database()
         campaign = await db.campaigns.find_one({"id": campaign_id}, {"_id": 0})
-        if campaign is None:
-            raise HTTPException(status_code=404, detail="Campaign not found")
-        completed_at = datetime.now(timezone.utc).isoformat()
+    except Exception:
+        campaign = None
+
+    if campaign is None:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    started_at = datetime.now(timezone.utc).isoformat()
+    targets = campaign.get("targets", [])
+    ports = campaign.get("ports", [22, 80, 443])
+    dry_run = campaign.get("dry_run", True)
+    ports_str = ",".join(str(p) for p in ports)
+
+    # Mark campaign as running
+    try:
+        db = get_database()
         await db.campaigns.update_one(
             {"id": campaign_id},
-            {"$set": {"status": "completed", "started_at": completed_at, "completed_at": completed_at}},
+            {"$set": {"status": "running", "started_at": started_at}},
         )
-    except HTTPException:
-        raise
     except Exception:
         pass
-    await log_action("campaign_start", "allowed", campaign_id=campaign_id)
-    return {"status": "completed", "campaign_id": campaign_id, "mode": "dry-run"}
+
+    await log_action("campaign_start", "allowed", campaign_id=campaign_id,
+                     metadata={"targets": targets, "dry_run": dry_run})
+
+    # Create a digital signature for this campaign launch
+    snapshot = {
+        "name": campaign.get("name"),
+        "targets": targets,
+        "ports": ports,
+        "dry_run": dry_run,
+        "started_at": started_at,
+    }
+    username = current_user.get("username") if current_user else None
+    user_id = current_user.get("user_id") if current_user else None
+    await _create_signature(
+        campaign_id=campaign_id,
+        sig_type="start",
+        username=username,
+        user_id=user_id,
+        campaign_snapshot=snapshot,
+    )
+
+    if dry_run:
+        completed_at = datetime.now(timezone.utc).isoformat()
+        try:
+            await db.campaigns.update_one(
+                {"id": campaign_id},
+                {"$set": {"status": "completed", "completed_at": completed_at}},
+            )
+        except Exception:
+            pass
+        return {"status": "completed", "campaign_id": campaign_id, "mode": "dry-run",
+                "note": "Dry-run — aucun scan réel exécuté"}
+
+    # Real mode: orchestrate scans via microservices
+    scan_results = {}
+    errors = []
+
+    async def _scan_target(target: str) -> None:
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=300)) as session:
+                payload = {"target": target, "ports": ports_str, "timeout": 300}
+                async with session.post("http://network-scanner:8001/api/scan/network", json=payload) as resp:
+                    if resp.status == 201:
+                        data = await resp.json()
+                        scan_results[target] = {"scan": data, "status": "completed"}
+                    else:
+                        errors.append(f"Scan {target}: HTTP {resp.status}")
+        except Exception as e:
+            errors.append(f"Scan {target}: {str(e)}")
+
+    async def _run_ip_recon(target: str) -> None:
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as session:
+                payload = {"target": target, "timeout": 30}
+                async with session.post("http://network-scanner:8001/api/ip/recon", json=payload) as resp:
+                    if resp.status == 201:
+                        data = await resp.json()
+                        if target in scan_results:
+                            scan_results[target]["ip_recon"] = data
+        except Exception as e:
+            errors.append(f"IP Recon {target}: {str(e)}")
+
+    # Launch scans in parallel for all targets
+    scan_tasks = []
+    for target in targets:
+        scan_tasks.append(_scan_target(target))
+        scan_tasks.append(_run_ip_recon(target))
+
+    if scan_tasks:
+        await asyncio.gather(*scan_tasks, return_exceptions=True)
+
+    completed_at = datetime.now(timezone.utc).isoformat()
+    try:
+        await db.campaigns.update_one(
+            {"id": campaign_id},
+            {"$set": {
+                "status": "completed" if not errors else "degraded",
+                "completed_at": completed_at,
+                "scan_results": scan_results,
+                "errors": errors[:10],
+            }},
+        )
+    except Exception:
+        pass
+
+    await log_action("campaign_complete", "allowed", campaign_id=campaign_id,
+                     metadata={"targets_scanned": len(scan_results), "errors": len(errors)})
+
+    return {
+        "status": "completed" if not errors else "degraded",
+        "campaign_id": campaign_id,
+        "mode": "bounded-scan",
+        "targets_scanned": len(scan_results),
+        "targets": list(scan_results.keys()),
+        "errors": errors[:10] if errors else None,
+    }
+
+
+# ======================== Campaign Signatures ========================
+
+
+@app.get("/api/campaigns/{campaign_id}/signatures")
+async def list_campaign_signatures(campaign_id: str) -> list[dict]:
+    """List all digital signatures for a given campaign."""
+    return await _get_campaign_signatures(campaign_id)
+
+
+@app.delete("/api/campaign-signatures/{sig_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_campaign_signature(sig_id: str):
+    """Delete a digital signature by its ID."""
+    deleted = await _delete_signature(sig_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Signature not found")
+    return None
+
+
+@app.post("/api/campaign-signatures/verify")
+async def verify_campaign_signature(payload: dict) -> dict:
+    """
+    Verify a campaign's integrity by recomputing the hash of its current state
+    and comparing it with the stored signature hash.
+    Request body: { "campaign_id": "..." }
+    Returns: { "verified": bool, "signatures": [...], "mismatch": str|null }
+    """
+    campaign_id = payload.get("campaign_id", "")
+    if not campaign_id:
+        raise HTTPException(status_code=400, detail="campaign_id is required")
+
+    signatures = await _get_campaign_signatures(campaign_id)
+    if not signatures:
+        raise HTTPException(status_code=404, detail="No signatures found for this campaign")
+
+    verification_results = []
+    all_verified = True
+    first_mismatch = None
+
+    for sig in signatures:
+        snapshot = sig.get("campaign_snapshot", {})
+        stored_hash = sig.get("hash", "")
+        computed_hash = _compute_signature_hash(snapshot) if snapshot else ""
+
+        match = computed_hash == stored_hash
+        if not match:
+            all_verified = False
+            if first_mismatch is None:
+                first_mismatch = (
+                    f"Signature [{sig.get('type', '?')}] {sig.get('id', '')[:8]}... "
+                    f"stored={stored_hash[:16]}... != computed={computed_hash[:16]}..."
+                )
+
+        verification_results.append({
+            "sig_id": sig["id"],
+            "type": sig.get("type"),
+            "created_by": sig.get("created_by"),
+            "created_at": sig.get("created_at"),
+            "hash_match": match,
+            "stored_hash": stored_hash,
+            "computed_hash": computed_hash,
+        })
+
+    return {
+        "campaign_id": campaign_id,
+        "verified": all_verified,
+        "total_signatures": len(verification_results),
+        "signatures": verification_results,
+        "mismatch": first_mismatch,
+    }
 
 
 # ======================== Audit Logs ========================
@@ -351,11 +632,48 @@ class DashboardStats:
     by_technique: list = field(default_factory=list)
     scan_types_count: dict = field(default_factory=lambda: {"scan": 0, "bruteforce": 0, "sqlmap": 0})
     actions_by_type: dict = field(default_factory=dict)
+    active_services: list = field(default_factory=list)
+
+
+SERVICES_TO_CHECK = [
+    ("network-scanner", "http://network-scanner:8001/health"),
+    ("vuln-scanner", "http://vuln-scanner:8002/health"),
+    ("bruteforce-scanner", "http://bruteforce-scanner:8003/health"),
+    ("wifi-scanner", "http://wifi-scanner:8004/health"),
+    ("msf-service", "http://msf-service:8005/health"),
+    ("sqlmap-service", "http://sqlmap-service:8006/health"),
+]
+
+
+async def _check_service_health(name: str, url: str) -> dict:
+    """Check a single microservice health endpoint. Returns {'name': ..., 'status': 'ok'|'unreachable'}."""
+    import aiohttp
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session:
+            async with session.get(url) as resp:
+                if resp.status == 200:
+                    return {"name": name, "status": "ok"}
+                return {"name": name, "status": f"error-{resp.status}"}
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+        return {"name": name, "status": "unreachable", "error": str(e)[:60]}
+
+
+async def _check_all_services() -> list[dict]:
+    """Check health of all microservices in parallel."""
+    tasks = [_check_service_health(name, url) for name, url in SERVICES_TO_CHECK]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    services = []
+    for r in results:
+        if isinstance(r, dict):
+            services.append(r)
+        else:
+            services.append({"name": "unknown", "status": "error", "error": str(r)[:60]})
+    return services
 
 
 @app.get("/api/dashboard")
 async def get_dashboard() -> dict:
-    """Aggregated dashboard statistics from MongoDB."""
+    """Aggregated dashboard statistics from MongoDB + active services."""
     try:
         db = get_database()
         stats = DashboardStats()
@@ -405,49 +723,24 @@ async def get_dashboard() -> dict:
             total_req += scan_data.get("total_requests", 0)
         stats.total_requests = total_req
 
+        # Check all microservices health
+        stats.active_services = await _check_all_services()
+
         return dataclasses.asdict(stats)
 
     except Exception:
         pass
 
-    # Fallback demo data
+    # Fallback minimal : structure vide + flag degraded (plus de données fictives)
+    fallback = dataclasses.asdict(DashboardStats())
+    try:
+        fallback["active_services"] = await _check_all_services()
+    except Exception:
+        pass
     return {
-        "total_scopes": 2, "total_campaigns": 7, "total_audit_logs": 24,
-        "total_requests": 2847, "blocked_count": 3, "allowed_count": 21,
-        "hosts_detected": 5,
-        "actions_by_type": {"campaign_create": 5, "campaign_start": 3,
-                            "scope_create": 2, "sqlmap_scan": 8, "campaign_create_blocked": 1},
-        "recent_campaigns": [
-            {"id": "c1", "name": "Scan réseau 192.168.1.0/24", "status": "completed",
-             "targets": ["192.168.1.0/24"],
-             "created_at": "2026-06-03T14:22:00Z",
-             "mitre_techniques": [{"id": "T1046", "name": "Network Service Scanning", "tactic": "Reconnaissance"}]},
-            {"id": "c2", "name": "Audit SSH - serveur DMZ", "status": "completed",
-             "targets": ["10.0.0.5"], "created_at": "2026-06-03T10:15:00Z",
-             "mitre_techniques": [{"id": "T1110.001", "name": "Password Guessing", "tactic": "Credential Access"}]},
-            {"id": "c3", "name": "SQL Injection - app-web", "status": "completed",
-             "targets": ["192.168.1.50"], "created_at": "2026-06-02T18:44:00Z",
-             "mitre_techniques": [{"id": "T1190", "name": "Exploit Public-Facing Application", "tactic": "Initial Access"}]},
-            {"id": "c4", "name": "Scan ports critique PostgreSQL", "status": "completed",
-             "targets": ["172.16.0.10"], "created_at": "2026-06-02T09:30:00Z",
-             "mitre_techniques": [{"id": "T1046", "name": "Network Service Scanning", "tactic": "Reconnaissance"}]},
-            {"id": "c5", "name": "Bruteforce FTP - serveur fichiers", "status": "failed",
-             "targets": ["192.168.1.80"], "created_at": "2026-06-01T16:20:00Z",
-             "mitre_techniques": [{"id": "T1110.001", "name": "Password Guessing", "tactic": "Credential Access"}]},
-        ],
-        "recent_logs": [
-            {"action": "campaign_create", "decision": "allowed", "target": "192.168.1.0/24",
-             "timestamp": "2026-06-03T14:22:01Z"},
-            {"action": "sqlmap_scan", "decision": "allowed", "target": "192.168.1.50",
-             "timestamp": "2026-06-02T18:44:00Z"},
-        ],
-        "by_severity": {"Critique": 3, "Élevée": 5, "Moyenne": 8, "Faible": 12, "Inconnu": 2},
-        "by_technique": [
-            {"technique": "T1190 - Exploit Public-Facing Application", "count": 4},
-            {"technique": "T1046 - Network Service Scanning", "count": 6},
-            {"technique": "T1110.001 - Password Guessing", "count": 3},
-        ],
-        "scan_types_count": {"scan": 4, "bruteforce": 2, "sqlmap": 1},
+        **fallback,
+        "status": "degraded",
+        "message": "MongoDB non disponible — données non accessibles",
     }
 
 

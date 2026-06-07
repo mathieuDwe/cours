@@ -657,16 +657,97 @@ async def run_sqlmap_scan(
     )
 
 
-async def run_sqlmap_tables_dump(
-    scan_id: str,
-    db_name: str,
-    table_name: str,
-) -> dict:
-    """
-    Simule l'extraction du contenu d'une table via sqlmap (--dump).
-    """
-    await asyncio.sleep(1.5 + random.uniform(0, 1.0))
+def _build_cmd_from_scan(scan: dict, extra_flags: list[str] | None = None) -> list[str]:
+    """Reconstruct sqlmap CLI from stored scan parameters."""
+    cmd = ["sqlmap", "-u", scan["url"], "--batch", "--flush-session",
+           "--random-agent", "--time-sec=2", "--retries=1", "--threads=1", "--timeout=10"]
+    tech = scan.get("technique")
+    if tech and tech != "all":
+        for enum_val, short in TECHNIQUE_MAP_TO_SQLMAP.items():
+            if enum_val.value == tech:
+                cmd.extend(["--technique", short])
+                break
+    risk = scan.get("risk", 1)
+    if risk > 1:
+        cmd.extend(["--risk", str(risk)])
+    level = scan.get("level", 1)
+    if level > 1:
+        cmd.extend(["--level", str(level)])
+    if scan.get("data"):
+        cmd.extend(["--data", scan["data"]])
+    if scan.get("cookie"):
+        cmd.extend(["--cookie", scan["cookie"]])
+    if extra_flags:
+        cmd.extend(extra_flags)
+    return cmd
 
+
+async def run_sqlmap_tables_dump(scan_id: str, db_name: str, table_name: str) -> dict:
+    """Real table data dump via sqlmap --dump (fallback to simulation if sqlmap unavailable)."""
+    scan = SqlmapProgressStore.get(scan_id)
+    if not scan:
+        raise ValueError(f"Scan {scan_id} not found")
+
+    if not _check_sqlmap_available():
+        return await _simulate_sqlmap_tables_dump(scan_id, db_name, table_name)
+
+    if not scan.get("url"):
+        raise ValueError("Target URL not available from scan data")
+
+    stdout_lines = []
+    cmd = _build_cmd_from_scan(scan, ["-D", db_name, "-T", table_name, "--dump"])
+    logger.info("sqlmap dump: %s", " ".join(cmd))
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )
+        while True:
+            try:
+                line_bytes = await asyncio.wait_for(proc.stdout.readline(), timeout=300)
+            except asyncio.TimeoutError:
+                proc.kill()
+                raise RuntimeError("sqlmap dump timed out")
+            if not line_bytes:
+                break
+            stdout_lines.append(line_bytes.decode("utf-8", errors="replace").rstrip())
+        await proc.wait()
+    except FileNotFoundError:
+        raise RuntimeError("sqlmap executable not found")
+
+    # Parse dumped rows from output
+    columns: list[str] = []
+    rows: list[list[str]] = []
+    in_table = False
+    for line in stdout_lines:
+        if "Database:" in line and db_name in line:
+            in_table = True
+        if in_table:
+            sep_match = re.match(r"^\+[-+]+\+$", line)
+            if sep_match:
+                continue
+            header_match = re.match(r"^\|\s+(.+)\s+\|$", line)
+            if header_match:
+                parts = [p.strip() for p in header_match.group(1).split("|")]
+                if not columns:
+                    columns = parts
+                else:
+                    rows.append(parts)
+
+    return {
+        "scan_id": scan_id,
+        "database": db_name,
+        "table": table_name,
+        "columns": columns,
+        "rows_count": len(rows),
+        "rows": rows,
+        "status": "completed",
+    }
+
+
+async def _simulate_sqlmap_tables_dump(scan_id: str, db_name: str, table_name: str) -> dict:
+    """Simulated table dump (fallback when sqlmap CLI is unavailable)."""
+    await asyncio.sleep(1.0 + random.uniform(0, 0.5))
     sample_data = {
         "users": {
             "columns": ["id", "username", "password_hash", "email", "role", "created_at"],
@@ -685,213 +766,124 @@ async def run_sqlmap_tables_dump(
             ],
         },
     }
-
     table_data = sample_data.get(table_name, {
         "columns": ["id", "data"],
         "rows": [["1", "sample_record"]],
     })
-
     return {
-        "scan_id": scan_id,
-        "database": db_name,
-        "table": table_name,
-        "columns": table_data["columns"],
-        "rows_count": len(table_data["rows"]),
-        "rows": table_data["rows"],
-        "status": "completed",
+        "scan_id": scan_id, "database": db_name, "table": table_name,
+        "columns": table_data["columns"], "rows_count": len(table_data["rows"]),
+        "rows": table_data["rows"], "status": "completed",
     }
 
 
-# --- Constantes pour les opérations étendues ---
-
-SAMPLE_TABLES = {
-    "users": {
-        "columns": ["id", "username", "password_hash", "email", "role", "created_at"],
-        "rows": [
-            ["1", "admin", "5f4dcc3b5aa765d61d8327deb882cf99", "admin@localhost", "admin", "2024-01-15"],
-            ["2", "user01", "e99a18c428cb38d5f260853678922e03", "user01@localhost", "user", "2024-02-20"],
-            ["3", "backup", "482c811da5d5b4bc6d497ffa98491e38", "backup@localhost", "service", "2024-03-10"],
-        ],
-    },
-    "config": {
-        "columns": ["key", "value", "environment"],
-        "rows": [
-            ["DB_HOST", "localhost", "production"],
-            ["DB_PASSWORD", "s3cr3t_p@ssw0rd", "production"],
-            ["API_KEY", "sk-test-a1b2c3d4e5f6", "staging"],
-        ],
-    },
-    "products": {
-        "columns": ["id", "name", "description", "price", "category", "stock"],
-        "rows": [
-            ["1", "Câble USB-C Tressé 2m", "Charge rapide 100W, transfert 10 Gbps", "19.99", "Accessoires", "150"],
-            ["2", "Tapis de souris XXL", "900x400mm, surface micro-texturée", "29.99", "Accessoires", "200"],
-            ["3", "Souris Ergonomique", "Capteur 4000 DPI, 6 boutons", "49.99", "Périphériques", "75"],
-            ["4", "Clavier Mécanique RGB", "Switch Cherry MX Blue, rétroéclairage", "89.99", "Périphériques", "42"],
-            ["5", 'Écran 27" 4K', "IPS, HDR400, 60Hz", "349.99", "Moniteurs", "18"],
-        ],
-    },
-}
-
-
 async def run_sqlmap_query(scan_id: str, database: str, query: str) -> dict:
-    """
-    Simule l'exécution d'une requête SQL personnalisée via sqlmap (--sql-query).
-    Vérifie que le scan existe, valide le type de requête et retourne des résultats simulés.
-    """
+    """Execute a SQL query via sqlmap --sql-query (real, with simulation fallback)."""
+    scan = SqlmapProgressStore.get(scan_id)
+    if not scan:
+        raise ValueError(f"Scan {scan_id} not found")
+
     query_upper = query.strip().upper()
     query_type = query_upper.split()[0] if query_upper else ""
-
     valid_types = {"SELECT", "INSERT", "UPDATE", "DELETE"}
     if query_type not in valid_types:
-        return {
-            "error": f"Type de requête non supporté: '{query_type}'. Utilisez SELECT, INSERT, UPDATE ou DELETE.",
-            "query": query,
-            "database": database,
-        }
+        return {"error": f"Type non supporté: '{query_type}'", "query": query, "database": database}
 
-    await asyncio.sleep(0.5 + random.uniform(0, 0.5))
+    if not _check_sqlmap_available():
+        return await _simulate_sqlmap_query(scan_id, database, query, query_type)
+
+    stdout_lines = []
+    cmd = _build_cmd_from_scan(scan, [f"--sql-query={query}"])
+    logger.info("sqlmap query: %s", " ".join(cmd))
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )
+        while True:
+            try:
+                line_bytes = await asyncio.wait_for(proc.stdout.readline(), timeout=300)
+            except asyncio.TimeoutError:
+                proc.kill()
+                raise RuntimeError("sqlmap query timed out")
+            if not line_bytes:
+                break
+            stdout_lines.append(line_bytes.decode("utf-8", errors="replace").rstrip())
+        await proc.wait()
+    except FileNotFoundError:
+        raise RuntimeError("sqlmap executable not found")
+
+    output = "\n".join(stdout_lines)
 
     if query_type == "SELECT":
+        columns: list[str] = []
+        rows: list[list[str]] = []
+        for line in stdout_lines:
+            sep_match = re.match(r"^\+[-+]+\+$", line)
+            if sep_match:
+                continue
+            header_match = re.match(r"^\|\s+(.+)\s+\|$", line)
+            if header_match:
+                parts = [p.strip() for p in header_match.group(1).split("|")]
+                if not columns:
+                    columns = parts
+                else:
+                    rows.append(parts)
+        return {
+            "scan_id": scan_id, "database": database, "query": query,
+            "query_type": "SELECT", "columns": columns, "rows": rows,
+            "rows_count": len(rows), "status": "completed",
+        }
+    else:
+        affected_match = re.search(r"rows affected:\s*(\d+)", output, re.IGNORECASE)
+        rows_affected = int(affected_match.group(1)) if affected_match else 1
+        return {
+            "scan_id": scan_id, "database": database, "query": query,
+            "query_type": query_type, "rows_affected": rows_affected,
+            "status": "completed",
+        }
+
+
+async def _simulate_sqlmap_query(scan_id: str, database: str, query: str, query_type: str) -> dict:
+    """Simulated SQL query execution (fallback when sqlmap CLI unavailable)."""
+    await asyncio.sleep(0.5 + random.uniform(0, 0.5))
+    sample_tables = {
+        "users": {
+            "columns": ["id", "username", "password_hash", "email", "role", "created_at"],
+            "rows": [
+                ["1", "admin", "5f4dcc3b5aa765d61d8327deb882cf99", "admin@localhost", "admin", "2024-01-15"],
+                ["2", "user01", "e99a18c428cb38d5f260853678922e03", "user01@localhost", "user", "2024-02-20"],
+                ["3", "backup", "482c811da5d5b4bc6d497ffa98491e38", "backup@localhost", "service", "2024-03-10"],
+            ],
+        },
+        "config": {
+            "columns": ["key", "value", "environment"],
+            "rows": [
+                ["DB_HOST", "localhost", "production"],
+                ["DB_PASSWORD", "s3cr3t_p@ssw0rd", "production"],
+                ["API_KEY", "sk-test-a1b2c3d4e5f6", "staging"],
+            ],
+        },
+    }
+    if query_type == "SELECT":
         table_name = None
-        for tbl in SAMPLE_TABLES:
+        for tbl in sample_tables:
             if tbl.lower() in query.lower():
                 table_name = tbl
                 break
-
-        if table_name and table_name in SAMPLE_TABLES:
-            data = SAMPLE_TABLES[table_name]
-            return {
-                "scan_id": scan_id,
-                "database": database,
-                "query": query,
-                "query_type": "SELECT",
-                "columns": data["columns"],
-                "rows": data["rows"],
-                "rows_count": len(data["rows"]),
-                "status": "completed",
-            }
-        else:
-            return {
-                "scan_id": scan_id,
-                "database": database,
-                "query": query,
-                "query_type": "SELECT",
-                "columns": ["result"],
-                "rows": [["Query executed successfully (no matching table)"]],
-                "rows_count": 0,
-                "status": "completed",
-            }
+        if table_name and table_name in sample_tables:
+            data = sample_tables[table_name]
+            return {"scan_id": scan_id, "database": database, "query": query,
+                    "query_type": "SELECT", "columns": data["columns"],
+                    "rows": data["rows"], "rows_count": len(data["rows"]), "status": "completed"}
+        return {"scan_id": scan_id, "database": database, "query": query,
+                "query_type": "SELECT", "columns": ["result"],
+                "rows": [["Query executed (no matching table)"]],
+                "rows_count": 0, "status": "completed"}
     else:
-        rows_affected = random.randint(1, 5)
-        return {
-            "scan_id": scan_id,
-            "database": database,
-            "query": query,
-            "query_type": query_type,
-            "rows_affected": rows_affected,
-            "status": "completed",
-        }
-
-
-async def run_sqlmap_export(
-    scan_id: str,
-    database: str,
-    table: str,
-    export_format: str,
-    where: str | None = None,
-) -> dict:
-    """
-    Simule l'export de données d'une table via sqlmap (--dump avec format de sortie).
-    Format supportés: csv, json, sql, text.
-    """
-    from fastapi.responses import PlainTextResponse
-
-    await asyncio.sleep(1.0 + random.uniform(0, 0.5))
-
-    data = SAMPLE_TABLES.get(table, {
-        "columns": ["id", "data"],
-        "rows": [["1", "sample_record"]],
-    })
-
-    columns = data["columns"]
-    rows = data["rows"]
-
-    if where:
-        rows = rows[:max(1, len(rows) // 2)]
-
-    if export_format == "json":
-        result_rows = []
-        for row in rows:
-            result_rows.append(dict(zip(columns, row)))
-        return {
-            "scan_id": scan_id,
-            "database": database,
-            "table": table,
-            "format": "json",
-            "columns": columns,
-            "rows": result_rows,
-            "rows_count": len(result_rows),
-            "status": "completed",
-        }
-
-    elif export_format == "csv":
-        import io
-        import csv as csv_module
-        output = io.StringIO()
-        writer = csv_module.writer(output)
-        writer.writerow(columns)
-        writer.writerows(rows)
-        csv_content = output.getvalue()
-        return PlainTextResponse(
-            csv_content,
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{table}.csv"'},
-        )
-
-    elif export_format == "sql":
-        sql_lines = [
-            f"-- Export de la table: {database}.{table}",
-            f"-- {len(rows)} enregistrement(s)",
-            f"TRUNCATE TABLE {table};",
-            "",
-        ]
-        for row in rows:
-            values = ", ".join(
-                f"'{v.replace(chr(39), chr(39)+chr(39))}'" if not v.isdigit() else v
-                for v in row
-            )
-            sql_lines.append(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({values});")
-
-        sql_content = "\n".join(sql_lines)
-        return PlainTextResponse(
-            sql_content,
-            media_type="text/plain; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{table}.sql"'},
-        )
-
-    else:
-        # format text : tableau formaté
-        lines = []
-        sep = f"+{'-' * 78}+"
-        lines.append(sep)
-        lines.append(f"|  EXPORT TABLE : {database}.{table}")
-        lines.append(sep)
-
-        if columns:
-            header = " | ".join(f"{c:<20}" for c in columns)
-            lines.append(f"|  {header}")
-            lines.append(f"|  {'-' * len(header)}")
-
-        for row in rows:
-            formatted = " | ".join(f"{str(v):<20}" for v in row)
-            lines.append(f"|  {formatted}")
-
-        lines.append(sep)
-        lines.append(f"|  {len(rows)} enregistrement(s) trouvé(s)")
-        lines.append(sep)
-
-        return PlainTextResponse("\n".join(lines), media_type="text/plain; charset=utf-8")
+        return {"scan_id": scan_id, "database": database, "query": query,
+                "query_type": query_type, "rows_affected": random.randint(1, 5),
+                "status": "completed"}
 
 
 class SqlmapProgressStore:
@@ -907,6 +899,80 @@ class SqlmapProgressStore:
         return cls._scans.get(scan_id)
 
 
+async def run_sqlmap_export(
+    scan_id: str,
+    database: str,
+    table: str,
+    export_format: str,
+    where: str | None = None,
+):
+    """Export table data via real sqlmap dump, then format output."""
+    from fastapi.responses import PlainTextResponse
+
+    dump_result = await run_sqlmap_tables_dump(scan_id, database, table)
+    columns = dump_result.get("columns", [])
+    rows = dump_result.get("rows", [])
+
+    if where:
+        where_lower = where.lower()
+        rows = [r for r in rows if any(where_lower in str(cell).lower() for cell in r)]
+
+    if export_format == "json":
+        return {
+            "scan_id": scan_id, "database": database, "table": table,
+            "format": "json", "columns": columns,
+            "rows": [dict(zip(columns, row)) for row in rows],
+            "rows_count": len(rows), "status": "completed",
+        }
+    elif export_format == "csv":
+        import io
+        import csv as csv_module
+        output = io.StringIO()
+        writer = csv_module.writer(output)
+        writer.writerow(columns)
+        writer.writerows(rows)
+        return PlainTextResponse(
+            output.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{table}.csv"'},
+        )
+    elif export_format == "sql":
+        sql_lines = [
+            f"-- Export: {database}.{table}",
+            f"-- {len(rows)} enregistrement(s)",
+            f"TRUNCATE TABLE {table};",
+            "",
+        ]
+        for row in rows:
+            values = ", ".join(
+                f"'{v.replace(chr(39), chr(39)+chr(39))}'" if not v.isdigit() else v
+                for v in row
+            )
+            sql_lines.append(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({values});")
+        return PlainTextResponse(
+            "\n".join(sql_lines),
+            media_type="text/plain; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{table}.sql"'},
+        )
+    else:
+        lines = []
+        sep = f"+{'-' * 78}+"
+        lines.append(sep)
+        lines.append(f"|  EXPORT TABLE : {database}.{table}")
+        lines.append(sep)
+        if columns:
+            header = " | ".join(f"{c:<20}" for c in columns)
+            lines.append(f"|  {header}")
+            lines.append(f"|  {'-' * len(header)}")
+        for row in rows:
+            formatted = " | ".join(f"{str(v):<20}" for v in row)
+            lines.append(f"|  {formatted}")
+        lines.append(sep)
+        lines.append(f"|  {len(rows)} enregistrement(s)")
+        lines.append(sep)
+        return PlainTextResponse("\n".join(lines), media_type="text/plain; charset=utf-8")
+
+
 async def run_sqlmap_modify(
     scan_id: str,
     database: str,
@@ -915,59 +981,37 @@ async def run_sqlmap_modify(
     data: dict,
     where: str | None = None,
 ) -> dict:
-    """
-    Simule une modification de données via sqlmap (--sql-shell ou --sql-query).
-    Actions: update, insert, delete.
-    """
-    await asyncio.sleep(1.0 + random.uniform(0, 0.5))
+    """Execute data modification (INSERT/UPDATE/DELETE) via sqlmap --sql-query."""
+    scan = SqlmapProgressStore.get(scan_id)
+    if not scan:
+        raise ValueError(f"Scan {scan_id} not found")
 
     if action == "insert":
         if not data:
-            return {
-                "error": "Aucune donnée fournie pour l'insertion.",
-                "action": action,
-                "table": table,
-            }
-        new_id = random.randint(100, 999)
-        return {
-            "scan_id": scan_id,
-            "database": database,
-            "table": table,
-            "action": "insert",
-            "rows_affected": 1,
-            "new_row_id": str(new_id),
-            "data_inserted": data,
-            "status": "completed",
-        }
-
+            return {"error": "No data provided", "action": action, "table": table}
+        cols = ", ".join(data.keys())
+        vals = ", ".join(f"'{v}'" for v in data.values())
+        query = f"INSERT INTO {table} ({cols}) VALUES ({vals})"
     elif action == "update":
-        rows_affected = random.randint(1, 3)
-        return {
-            "scan_id": scan_id,
-            "database": database,
-            "table": table,
-            "action": "update",
-            "rows_affected": rows_affected,
-            "where": where,
-            "data_updated": data,
-            "status": "completed",
-        }
-
+        if not data:
+            return {"error": "No data provided", "action": action, "table": table}
+        sets = ", ".join(f"{k}='{v}'" for k, v in data.items())
+        query = f"UPDATE {table} SET {sets}"
+        if where:
+            query += f" WHERE {where}"
     elif action == "delete":
-        rows_affected = random.randint(1, 3) if where else 0
-        return {
-            "scan_id": scan_id,
-            "database": database,
-            "table": table,
-            "action": "delete",
-            "rows_affected": rows_affected,
-            "where": where,
-            "status": "completed",
-        }
-
+        query = f"DELETE FROM {table}"
+        if where:
+            query += f" WHERE {where}"
     else:
-        return {
-            "error": f"Action non supportée: '{action}'. Utilisez insert, update ou delete.",
-            "action": action,
-            "table": table,
-        }
+        return {"error": f"Action non supportée: '{action}'", "action": action, "table": table}
+
+    result = await run_sqlmap_query(scan_id, database, query)
+    result["action"] = action
+    if action == "insert":
+        result["data_inserted"] = data
+    elif action == "update":
+        result["data_updated"] = data
+    if where:
+        result["where"] = where
+    return result

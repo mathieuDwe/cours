@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 
 from app.db.mongo import get_database
+from app.scanners.rate_limiter import NVD_LIMITER
 
 # Cache embarqué pour les CVE courants (fallback si API NVD indisponible)
 EMBEDDED_CVE_DB: dict[str, dict[str, Any]] = {
@@ -103,10 +104,11 @@ def _score_to_severity(score: float) -> str:
 
 async def lookup_cve_nvd(product: str, version: str) -> list[dict[str, Any]]:
     """
-    Interroge l'API NVD pour trouver les CVE d'un produit:version.
+    Interroge l'API NVD en priorité pour trouver les CVE d'un produit:version.
+    Utilise le cache MongoDB si disponible, puis le cache embarqué en fallback ultime.
     Retourne une liste de CVE avec score CVSS et description.
     """
-    # Cache MongoDB d'abord
+    # 1. Cache MongoDB (résultats précédents de l'API NVD)
     try:
         db = get_database()
         cache_key = f"{product}:{version}"
@@ -116,28 +118,7 @@ async def lookup_cve_nvd(product: str, version: str) -> list[dict[str, Any]]:
     except Exception:
         pass
 
-    # Vérifier d'abord le cache embarqué
-    for prod_name, versions in EMBEDDED_CVE_DB.items():
-        if prod_name.lower() == product.lower() or product.lower() in prod_name.lower():
-            if version in versions:
-                cves = versions[version]
-                # Sauvegarder en cache MongoDB
-                try:
-                    await db.cve_cache.update_one(
-                        {"key": f"{product}:{version}"},
-                        {"$set": {"cves": cves, "product": product, "version": version}},
-                        upsert=True,
-                    )
-                except Exception:
-                    pass
-                return cves
-            # Chercher la version la plus proche
-            if versions:
-                best_match = min(versions.keys(), key=lambda v: abs(_parse_version(v) - _parse_version(version)))
-                cves = versions[best_match]
-                return cves
-
-    # Fallback API NVD
+    # 2. API NVD en PRIORITÉ (source officielle et à jour)
     try:
         encoded_product = quote(product)
         encoded_version = quote(version)
@@ -146,34 +127,56 @@ async def lookup_cve_nvd(product: str, version: str) -> list[dict[str, Any]]:
             f"?keywordSearch={encoded_product}%20{encoded_version}"
             f"&resultsPerPage=10"
         )
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(url)
-            if resp.status_code == 200:
-                data = resp.json()
-                cves = []
-                for vuln in data.get("vulnerabilities", []):
-                    cve_data = vuln.get("cve", {})
-                    cve_id = cve_data.get("id", "")
-                    descriptions = cve_data.get("descriptions", [])
-                    desc = next((d["value"] for d in descriptions if d["lang"] == "en"), "")
+        async with NVD_LIMITER:
+            async with httpx.AsyncClient(timeout=15) as client:
+                resp = await client.get(url)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    cves = []
+                    for vuln in data.get("vulnerabilities", []):
+                        cve_data = vuln.get("cve", {})
+                        cve_id = cve_data.get("id", "")
+                        descriptions = cve_data.get("descriptions", [])
+                        desc = next((d["value"] for d in descriptions if d["lang"] == "en"), "")
 
-                    metrics = cve_data.get("metrics", {})
-                    cvss_score = 0.0
-                    if "cvssMetricV31" in metrics:
-                        cvss_score = metrics["cvssMetricV31"][0]["cvssData"]["baseScore"]
-                    elif "cvssMetricV30" in metrics:
-                        cvss_score = metrics["cvssMetricV30"][0]["cvssData"]["baseScore"]
+                        metrics = cve_data.get("metrics", {})
+                        cvss_score = 0.0
+                        if "cvssMetricV31" in metrics:
+                            cvss_score = metrics["cvssMetricV31"][0]["cvssData"]["baseScore"]
+                        elif "cvssMetricV30" in metrics:
+                            cvss_score = metrics["cvssMetricV30"][0]["cvssData"]["baseScore"]
 
-                    severity = _score_to_severity(cvss_score) if cvss_score else "Inconnu"
-                    cves.append({
-                        "id": cve_id,
-                        "score": cvss_score,
-                        "severity": severity,
-                        "description": desc[:300] if desc else "No description available.",
-                    })
-                return cves
+                        severity = _score_to_severity(cvss_score) if cvss_score else "Inconnu"
+                        cves.append({
+                            "id": cve_id,
+                            "score": cvss_score,
+                            "severity": severity,
+                            "description": desc[:300] if desc else "No description available.",
+                        })
+                    # Sauvegarder en cache MongoDB pour les prochaines requêtes
+                    try:
+                        await db.cve_cache.update_one(
+                            {"key": f"{product}:{version}"},
+                            {"$set": {"cves": cves, "product": product, "version": version, "source": "nvd_api"}},
+                            upsert=True,
+                        )
+                    except Exception:
+                        pass
+                    return cves
     except Exception:
         pass
+
+    # 3. Cache embarqué (fallback si API NVD indisponible)
+    for prod_name, versions in EMBEDDED_CVE_DB.items():
+        if prod_name.lower() == product.lower() or product.lower() in prod_name.lower():
+            if version in versions:
+                cves = versions[version]
+                return cves
+            # Chercher la version la plus proche
+            if versions:
+                best_match = min(versions.keys(), key=lambda v: abs(_parse_version(v) - _parse_version(version)))
+                cves = versions[best_match]
+                return cves
 
     return []
 

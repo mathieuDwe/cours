@@ -19,7 +19,7 @@ SERVICE_ROUTES: dict[str, str] = {
     "/api/ip/": "http://network-scanner:8001",
     "/api/vulns/": "http://vuln-scanner:8002",
     "/api/bruteforce/": "http://bruteforce-scanner:8003",
-    "/api/wifi/": "http://host.docker.internal:8004",
+    "/api/wifi/": "http://localhost:8004",
     "/api/msf/": "http://msf-service:8005",
     "/api/sqlmap/": "http://sqlmap-service:8006",
     "/api/dashboard": "http://dashboard-service:8007",
@@ -28,6 +28,9 @@ SERVICE_ROUTES: dict[str, str] = {
     "/api/scopes": "http://dashboard-service:8007",
     "/api/scopes/": "http://dashboard-service:8007",
     "/api/audit-logs": "http://dashboard-service:8007",
+    "/api/campaign-signatures/verify": "http://dashboard-service:8007",
+    "/api/campaign-signatures": "http://dashboard-service:8007",
+    "/api/campaign-signatures/": "http://dashboard-service:8007",
     "/api/config/": "http://dashboard-service:8007",
     "/api/lab/": "http://dashboard-service:8007",
     "/health": "",  # handled locally

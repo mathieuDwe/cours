@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
@@ -90,6 +91,23 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
     except JWTError:
         raise HTTPException(status_code=401, detail="Token invalide")
     return {"username": username, "user_id": user_id}
+
+
+# Optional auth: returns None instead of raising 401 when no token
+_optional_security = HTTPBearer(auto_error=False)
+
+async def get_optional_user(credentials: HTTPAuthorizationCredentials = Depends(_optional_security)):
+    """Like get_current_user but returns None if no token or invalid token."""
+    if credentials is None:
+        return None
+    try:
+        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+        username = payload.get("sub")
+        if username is None:
+            return None
+        return {"username": username, "user_id": payload.get("user_id")}
+    except JWTError:
+        return None
 
 
 @router.post("/login", response_model=TokenResponse)

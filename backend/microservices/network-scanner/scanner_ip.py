@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
+from rate_limiter import IP_API_LIMITER, ABUSEIPDB_LIMITER
+
 
 async def _run_cmd(cmd: list[str], timeout: int = 15) -> str:
     try:
@@ -109,26 +111,27 @@ async def _geolocate_ip(ip: str) -> dict[str, Any]:
     }
     try:
         import aiohttp
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                f"http://ip-api.com/json/{ip}?fields=status,message,country,countryCode,region,city,lat,lon,isp,org,as,timezone",
-                timeout=10,
-            ) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    if data.get("status") == "success":
-                        geo.update({
-                            "country": data.get("country", ""),
-                            "country_code": data.get("countryCode", ""),
-                            "region": data.get("region", ""),
-                            "city": data.get("city", ""),
-                            "latitude": data.get("lat", 0.0),
-                            "longitude": data.get("lon", 0.0),
-                            "isp": data.get("isp", ""),
-                            "org": data.get("org", ""),
-                            "asn": data.get("as", ""),
-                            "timezone": data.get("timezone", ""),
-                        })
+        async with IP_API_LIMITER:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    f"http://ip-api.com/json/{ip}?fields=status,message,country,countryCode,region,city,lat,lon,isp,org,as,timezone",
+                    timeout=10,
+                ) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        if data.get("status") == "success":
+                            geo.update({
+                                "country": data.get("country", ""),
+                                "country_code": data.get("countryCode", ""),
+                                "region": data.get("region", ""),
+                                "city": data.get("city", ""),
+                                "latitude": data.get("lat", 0.0),
+                                "longitude": data.get("lon", 0.0),
+                                "isp": data.get("isp", ""),
+                                "org": data.get("org", ""),
+                                "asn": data.get("as", ""),
+                                "timezone": data.get("timezone", ""),
+                            })
     except Exception:
         pass
     return geo
@@ -152,26 +155,27 @@ async def _check_reputation(ip: str) -> dict[str, Any]:
     if abuse_key:
         try:
             import aiohttp
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    "https://api.abuseipdb.com/api/v2/check",
-                    params={"ipAddress": ip, "maxAgeInDays": "90"},
-                    headers={"Key": abuse_key, "Accept": "application/json"},
-                    timeout=10,
-                ) as resp:
-                    if resp.status == 200:
-                        data = (await resp.json()).get("data", {})
-                        rep.update({
-                            "is_malicious": data.get("abuseConfidenceScore", 0) > 50,
-                            "risk_score": data.get("abuseConfidenceScore", 0),
-                            "is_vpn": data.get("isVPN", False),
-                            "is_proxy": data.get("isProxy", False),
-                            "is_tor": data.get("isTor", False),
-                            "is_datacenter": data.get("isDatacenter", False),
-                            "source": "abuseipdb",
-                            "reports": data.get("reports", []),
-                        })
-                        return rep
+            async with ABUSEIPDB_LIMITER:
+                async with aiohttp.ClientSession() as session:
+                    async with session.get(
+                        "https://api.abuseipdb.com/api/v2/check",
+                        params={"ipAddress": ip, "maxAgeInDays": "90"},
+                        headers={"Key": abuse_key, "Accept": "application/json"},
+                        timeout=10,
+                    ) as resp:
+                        if resp.status == 200:
+                            data = (await resp.json()).get("data", {})
+                            rep.update({
+                                "is_malicious": data.get("abuseConfidenceScore", 0) > 50,
+                                "risk_score": data.get("abuseConfidenceScore", 0),
+                                "is_vpn": data.get("isVPN", False),
+                                "is_proxy": data.get("isProxy", False),
+                                "is_tor": data.get("isTor", False),
+                                "is_datacenter": data.get("isDatacenter", False),
+                                "source": "abuseipdb",
+                                "reports": data.get("reports", []),
+                            })
+                            return rep
         except Exception:
             pass
     return rep
