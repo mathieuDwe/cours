@@ -1,6 +1,6 @@
-# Toolbox OSINT — Network Lab Analyzer
+# **PenTest Lab — Système de Test d'Intrusion Automatisé**
 
-Plateforme modulaire d'investigation et d'audit réseau en microservices, conçue pour le laboratoire et les missions d'audit autorisées.
+Plateforme modulaire dédiée aux **tests d'intrusion système**, conçue pour les laboratoires de sécurité et les missions d'audit autorisées. Elle permet de simuler des attaques réelles, de l'énumération à l'exploitation, en passant par la post-exploitation et l'élévation de privilèges.
 
 ---
 
@@ -10,10 +10,10 @@ Plateforme modulaire d'investigation et d'audit réseau en microservices, conçu
 - [Architecture microservices](#architecture-microservices)
 - [Démarrage rapide](#démarrage-rapide)
 - [Cibles du laboratoire](#cibles-du-laboratoire)
-- [Campagne complète 5 phases](#campagne-complète-5-phases)
-- [Pages vulnérables du lab](#pages-vulnérables-du-lab)
+- [Phases d'une campagne de pentest](#phases-dune-campagne-de-pentest)
+- [Modules d'exploitation](#modules-dexploitation)
 - [API & Dashboard](#api--dashboard)
-- [Sécurité & garde-fous](#sécurité--garde-fous)
+- [Sécurité & éthique](#sécurité--éthique)
 - [Développement](#développement)
 
 ---
@@ -23,41 +23,43 @@ Plateforme modulaire d'investigation et d'audit réseau en microservices, conçu
 | Couche | Technologie |
 |--------|-------------|
 | **Backend** | FastAPI / Python 3.12 — microservices isolés |
-| **Frontend** | React 19 + Vite + Tailwind CSS |
-| **Base de données** | MongoDB 7 |
-| **Conteneurisation** | Docker Compose (multi-réseaux isolés) |
-| **OSINT Engine** | sqlmap, Nmap, Metasploit (fallback intelligent) |
+| **Frontend** | React 19 + Vite + Tailwind CSS (thème sombre) |
+| **Base de données** | MongoDB 7 (stockage des rapports et logs) |
+| **Conteneurisation** | Docker Compose (réseaux isolés) |
+| **Moteur d'exploitation** | Metasploit Framework, sqlmap, Nmap, Impacket, LinPEAS, WinPEAS |
+
+---
 
 ## Architecture microservices
 
 ```
 ┌─────────────┐     ┌──────────────┐     ┌─────────────┐
 │  Frontend   │────→│   Gateway    │────→│  Dashboard  │────→ MongoDB
-│  React :3000│     │  FastAPI :8000│     │  :8007      │
+│  React :3000│     │  FastAPI :8000│     │  :8007      |
 └─────────────┘     └──────┬───────┘     └─────────────┘
                            │
               ┌────────────┼────────────────┐
               │            │                │
         ┌─────▼────┐ ┌────▼─────┐    ┌──────▼─────┐
-        │ Network  │ │Bruteforce│    │   Vuln     │
-        │ Scanner  │ │ Scanner  │    │  Scanner   │
-        │ :8001    │ │ :8002    │    │  :8006     │
+        │ Network  │ │ Exploit   │    │ Post-Ex   │
+        │ Scanner  │ │ Generator │    │ Handler   │
+        │ :8001    │ │ :8003     │    │ :8005     │
         └──────────┘ └──────────┘    └────────────┘
               │            │                │
         ┌─────▼────┐ ┌────▼─────┐    ┌──────▼─────┐
-        │ Sqlmap   │ │   MSF    │    │   Wi-Fi    │
-        │ Service  │ │ Service  │    │  Scanner   │
-        │ :8004    │ │ :8005    │    │  :8008     │
+        │ PrivEsc   │ │ C2       │    │ Report    │
+        │ Service   │ │ Service  │    │ Generator │
+        │ :8004     │ │ :8006    │    │ :8008     │
         └──────────┘ └──────────┘    └────────────┘
 ```
 
-Chaque microservice est indépendant et isolé dans son propre conteneur Docker. Le crash d'un service ne bloque pas les autres.
+Chaque microservice est **isolé dans son propre conteneur Docker** et communique via des API sécurisées. Le crash d'un module n'affecte pas les autres.
 
 ### Réseaux Docker
 
-- `backend_net` — communication entre microservices et gateway
-- `frontend_net` — frontend → gateway (uniquement)
-- `mongo_net` — réseau interne isolé pour MongoDB (pas d'accès host)
+- `backend_net` : Communication entre microservices et gateway.
+- `frontend_net` : Frontend → Gateway (uniquement).
+- `mongo_net` : Réseau interne isolé pour MongoDB (pas d'accès depuis l'hôte).
 
 ---
 
@@ -67,7 +69,7 @@ Chaque microservice est indépendant et isolé dans son propre conteneur Docker.
 
 - Docker Engine 24+ avec Docker Compose V2
 - Git
-- 8 Go de RAM libre minimum
+- **16 Go de RAM recommandés** (pour les scans intensifs et Metasploit)
 
 ### Installation
 
@@ -77,7 +79,7 @@ git clone <url-du-repo> && cd opencode-perso
 
 # 2. Configurer les variables d'environnement
 cp .env.example .env
-# Éditer .env si nécessaire (les valeurs par défaut suffisent pour le lab)
+# Éditer .env pour configurer les autorisations et les clés API
 
 # 3. Build & lancer tous les services
 docker-compose build
@@ -95,169 +97,167 @@ curl http://localhost:8000/health
 | **Dashboard** | http://localhost:3000 |
 | **API (Swagger)** | http://localhost:8000/docs |
 | **API (ReDoc)** | http://localhost:8000/redoc |
-| **MongoDB** | localhost:27017 (interne uniquement) |
+| **MongoDB** | `localhost:27017` (interne uniquement) |
 
 ### Premier démarrage
 
-1. Ouvrir http://localhost:3000
-2. Créer un compte (ou utiliser les identifiants par défaut configurés dans `.env`)
-3. Définir un **scope d'autorisation** (périmètre réseau autorisé, ex: `192.168.1.0/24, 10.0.0.0/8`)
-4. Cliquer sur **"Campagne"** → **"Lancer la campagne complète"**
+1. Ouvrir [http://localhost:3000](http://localhost:3000)
+2. Créer un compte ou utiliser les identifiants par défaut (configurés dans `.env`).
+3. **Définir un scope d'autorisation** (ex: `192.168.1.0/24, 10.0.0.0/8`).
+4. Sélectionner une **cible** dans le laboratoire ou ajouter une nouvelle.
+5. Lancer une **campagne complète** ou un module spécifique (ex: scan réseau, exploitation, post-exploitation).
 
 ---
 
 ## Cibles du laboratoire
 
-La plateforme embarque deux cibles de laboratoire pré-configurées :
+La plateforme inclut **deux environnements de laboratoire** préconfigurés pour les tests :
 
-### `lab-target` (multi-services)
+### `lab-target` (Multi-services vulnérables)
 
-Cible exposant de nombreux services pour les tests de scan, brute-force et vulnérabilités :
+Machine Linux avec de nombreux services vulnérables pour les tests d'exploitation :
 
-| Service | Port | Credentials |
-|---------|------|-------------|
-| SSH | 22 | `root/root`, `admin/admin`, `user/123456` |
-| FTP | 21 | `anonymous`, `admin/admin`, `user/123456` |
-| Telnet | 23 | `root/root` |
-| HTTP | 80 | Basic Auth `/admin/` → `admin/admin` |
-| Samba | 445 | `admin/admin`, `user/123456` |
-| +30 ports | divers | MySQL, PostgreSQL, Redis, MongoDB, etc. |
+| Service | Port | Vulnérabilité |
+|---------|------|---------------|
+| **SSH** | 22 | Credentials faibles (`root/root`, `admin/admin`) |
+| **FTP** | 21 | Anonymous login + credentials faibles |
+| **Samba** | 445 | Partages non sécurisés (`admin/admin`) |
+| **MySQL** | 3306 | Root sans mot de passe |
+| **PostgreSQL** | 5432 | Authentification faible (`postgres/postgres`) |
+| **Redis** | 6379 | Pas de mot de passe |
+| **HTTP (Apache)** | 80 | Fichiers sensibles exposés (`.git`, `.env`) |
 
-### `sqli-lab-web` (application vulnérable)
+### `windows-target` (Machine Windows vulnérable)
 
-Boutique en ligne volontairement vulnérable développée en PHP/MySQL :
+Machine Windows avec des vulnérabilités courantes pour les tests de **post-exploitation** et **élévation de privilèges** :
 
-| Page | URL | Type |
-|------|-----|------|
-| Union SQLi | `/lab/union.php?id=1` | **SQL injection UNION** (détection sqlmap) |
-| Search SQLi | `/search.php?q=` | SQL injection boolean blind |
-| Login SQLi | `/login.php` | SQL injection POST |
-| Form Login SQLi | `/lab/form_login.php` | SQL injection POST |
-| XSS Réfléchi | `/lab/xss.php?msg=` | Cross-Site Scripting |
-| LFI | `/lab/lfi.php?file=` | Local File Inclusion |
-| CMD Injection | `/lab/cmd.php?host=` | Command Injection |
-| File Upload | `/lab/upload.php` | Upload sans validation |
+| Service | Port | Vulnérabilité |
+|---------|------|---------------|
+| **SMB** | 445 | EternalBlue (MS17-010) |
+| **RDP** | 3389 | Credentials faibles (`Administrator/P@ssw0rd`) |
+| **WinRM** | 5985 | Authentification faible |
+| **HTTP (IIS)** | 80 | ASP.NET vulnérable |
 
 ---
 
-## Campagne complète 5 phases
+## Phases d'une campagne de pentest
 
-La fonctionnalité phare : une campagne d'audit automatisée en 5 phases enchaînées.
-
-### Déroulement
+La plateforme automatise une **campagne complète** en 6 phases :
 
 ```
-Phase 1/5 : Scan réseau
-  ↓ Découverte des hôtes et ports ouverts
-Phase 2/5 : Brute-force multi-services
-  ↓ Test d'accès SSH, FTP, HTTP, HTTPS
-Phase 3/5 : Injection SQL (sqlmap)
-  ↓ Détection de vulnérabilités SQLi
-Phase 4/5 : Scan de vulnérabilités
-  ↓ Enrichissement CVE/MITRE ATT&CK
-Phase 5/5 : Metasploit
-  ↓ Mapping exploits applicables + simulation
+Phase 1/6 : Scan réseau (Nmap)
+  ↓ Découverte des hôtes, ports et services
+Phase 2/6 : Énumération avancée
+  ↓ Identification des versions, banners et vulnérabilités potentielles
+Phase 3/6 : Exploitation
+  ↓ Utilisation de Metasploit, sqlmap et exploits personnalisés
+Phase 4/6 : Post-exploitation
+  ↓ Collecte d'informations, dumping de credentials, pivoting
+Phase 5/6 : Élévation de privilèges
+  ↓ Utilisation de LinPEAS/WinPEAS pour escalade locale
+Phase 6/6 : Génération de rapport
+  ↓ Rapport structuré avec preuves et recommandations
 ```
 
-### Phase 1 — Scan réseau
+### Détails des phases
+
+#### **Phase 1 — Scan réseau**
 - **API** : `POST /api/scan/network`
 - **Microservice** : `network-scanner`
-- **Technologie** : Nmap (via python-nmap)
-- **Entrée** : cible (IP/résolution DNS) + ports
-- **Sortie** : liste des hôtes avec ports ouverts, banners, services
+- **Technologie** : Nmap (scans TCP/UDP, detection de versions)
+- **Sortie** : Liste des hôtes, ports ouverts, services et versions.
 
-### Phase 2 — Brute-force
-- **API** : `POST /api/bruteforce/start`
-- **Microservice** : `bruteforce-scanner`
-- **Services testés** : SSH (22), FTP (21), HTTP (80), HTTPS (443)
-- **Entrée** : cible + listes d'utilisateurs/mots de passe
-- **Sortie** : credentials valides trouvés par service
+#### **Phase 2 — Énumération avancée**
+- **API** : `POST /api/enum/advanced`
+- **Microservice** : `enum-service`
+- **Fonctionnalités** :
+  - Détection des CVE associées aux services (via Vulners API).
+  - Recherche de fichiers sensibles (`.git`, `.env`, backups).
+  - Énumération SMB, LDAP, DNS.
 
-### Phase 3 — SQL Injection (sqlmap)
-- **API** : `POST /api/sqlmap/scan?url=...`
-- **Microservice** : `sqlmap-service`
-- **Technologie** : sqlmap CLI (réel, pas de simulation)
-- **Entrée** : URL cible, technique, risk, level
-- **Sortie** : vulnérabilités détectées, type d'injection, DB info
-- **Techniques supportées** : boolean blind, time blind, error-based, UNION query, stacked queries, out-of-band
+#### **Phase 3 — Exploitation**
+- **API** : `POST /api/exploit/launch`
+- **Microservice** : `exploit-generator`
+- **Technologie** : Metasploit Framework, exploits personnalisés.
+- **Sortie** : Sessions ouvertes, shells inverses, preuves d'exploitation.
 
-### Phase 4 — Scan de vulnérabilités
-- **API** : `POST /api/vulns/lookup`
-- **Microservice** : `vuln-scanner`
-- **Entrée** : services découverts (produit + version)
-- **Sortie** : CVE associées avec sévérité et description
+#### **Phase 4 — Post-exploitation**
+- **API** : `POST /api/postex/handle`
+- **Microservice** : `postex-handler`
+- **Fonctionnalités** :
+  - Collecte d'informations système (`uname`, `ifconfig`, `users`).
+  - Dumping de credentials (Mimikatz, LSASS).
+  - Pivoting vers d'autres réseaux.
 
-### Phase 5 — Metasploit
-- **API** : `POST /api/msf/scan`
-- **Microservice** : `msf-service`
-- **Fonctionnement** :
-  1. Tente une connexion au **Metasploit RPC** (`metasploit:55553`)
-  2. Si RPC indisponible → **fallback intelligent** : scan TCP des ports courants + mapping des exploits MITRE applicables
-- **Sortie** : ports ouverts, modules exploitables, mapping MITRE ATT&CK
+#### **Phase 5 — Élévation de privilèges**
+- **API** : `POST /api/privesc/attempt`
+- **Microservice** : `privesc-service`
+- **Outils** : LinPEAS, WinPEAS, exploits kernel.
+- **Sortie** : Preuves d'élévation (ex: `root` ou `NT AUTHORITY\SYSTEM`).
+
+#### **Phase 6 — Génération de rapport**
+- **API** : `GET /api/report/generate`
+- **Microservice** : `report-generator`
+- **Format** : PDF structuré avec :
+  - Preuves d'exploitation (screenshots, logs).
+  - Vulnérabilités identifiées (CVE, CVSS).
+  - Recommandations de correction.
 
 ---
 
-## Pages vulnérables du lab
+## Modules d'exploitation
 
-Toutes les pages du laboratoire sont accessibles via `http://sqli-lab-web:80/lab/...` (ou via le hostname Docker `sqli-lab-web`).
+### **1. Exploits Metasploit intégrés**
+- **EternalBlue** (MS17-010) pour SMB.
+- **Heartbleed** (CVE-2014-0160) pour OpenSSL.
+- **Shellshock** (CVE-2014-6271) pour Bash.
+- **DirtyCow** (CVE-2016-5195) pour élévation locale.
 
-### SQL Injection — UNION (`/lab/union.php`)
+### **2. Payloads personnalisés**
+- Génération de **reverse shells** (Bash, PowerShell, Python).
+- **Web shells** PHP/ASPX pour maintien d'accès.
+- **RATs légers** pour post-exploitation.
 
-```bash
-# Test manuel
-curl "http://sqli-lab-web:80/lab/union.php?id=1 UNION SELECT 1,2,3,4"
-
-# Scan sqlmap
-curl -X POST "http://localhost:8000/api/sqlmap/scan?url=http://sqli-lab-web/lab/union.php%3Fid%3D1&technique=union_query&risk=3&level=3"
-```
-
-### SQL Injection — POST (`/lab/form_login.php`)
-
-```bash
-# Test manuel
-curl -X POST "http://sqli-lab-web:80/lab/form_login.php" -d "username=admin' OR '1'='1&password=test"
-
-# Scan sqlmap
-curl -X POST "http://localhost:8000/api/sqlmap/scan?url=http://sqli-lab-web/lab/form_login.php&data=username=admin&password=test&risk=3&level=3"
-```
-
-### Command Injection (`/lab/cmd.php`)
-
-```bash
-curl "http://sqli-lab-web:80/lab/cmd.php?host=127.0.0.1%3B%20id"
-```
+### **3. Outils de post-exploitation**
+- **Mimikatz** pour extraction de credentials.
+- **BloodHound** pour analyse Active Directory.
+- **CrackMapExec** pour mouvements latéraux.
 
 ---
 
 ## API & Dashboard
 
-### Endpoints principaux
+### **Endpoints principaux**
 
 | Méthode | Endpoint | Description |
 |---------|----------|-------------|
-| `GET` | `/api/lab/targets` | Liste des cibles du laboratoire |
-| `POST` | `/api/scan/network` | Scan réseau (découverte ports/services) |
-| `POST` | `/api/bruteforce/start` | Brute-force multi-services |
-| `POST` | `/api/sqlmap/scan` | Scan SQL injection (sqlmap) |
-| `POST` | `/api/vulns/lookup` | Lookup CVE par service |
-| `POST` | `/api/msf/scan` | Scan Metasploit / mapping exploits |
-| `GET` | `/api/authorizations` | CRUD autorisations de mission |
-| `GET` | `/api/scopes` | Périmètres réseau autorisés |
+| `GET` | `/api/lab/targets` | Liste des cibles disponibles |
+| `POST` | `/api/scan/network` | Scan réseau (Nmap) |
+| `POST` | `/api/enum/advanced` | Énumération avancée |
+| `POST` | `/api/exploit/launch` | Lancement d'un exploit |
+| `POST` | `/api/postex/handle` | Post-exploitation |
+| `POST` | `/api/privesc/attempt` | Élévation de privilèges |
+| `GET` | `/api/report/generate` | Génération de rapport PDF |
+| `GET` | `/api/authorizations` | Gestion des autorisations |
 
-### Dashboard React
+### **Dashboard React**
 
-- **Thème** : SOC dark theme (bleu foncé, grilles, datastream)
-- **Onglets** : Dashboard, Scan, SQLi, MSF, Bruteforce, Wi-Fi, Automatisation, Campagne, Autorisations
-- **Signature manuscrite** : Canvas pour signer les autorisations de mission (souris + tactile)
-- **Authentification** : JWT avec signature liée aux autorisations
+- **Thème** : Interface sombre inspirée des SOC (bleu/vert foncé).
+- **Onglets** :
+  - **Dashboard** : Vue d'ensemble des campagnes.
+  - **Exploitation** : Lancement d'exploits et gestion des sessions.
+  - **Post-Exploitation** : Collecte de données et mouvements latéraux.
+  - **Rapports** : Génération et téléchargement de rapports.
+  - **Autorisations** : Gestion des scopes et signatures.
+- **Authentification** : JWT avec validation des autorisations.
 
 ---
 
-## Sécurité & garde-fous
+## Sécurité & éthique
 
-### Périmètre autorisé (Scope Guard)
+### **Périmètre autorisé (Scope Guard)**
 
-Chaque microservice valide que la cible est dans le périmètre autorisé avant d'exécuter une action :
+Chaque microservice vérifie que la cible est dans le **périmètre autorisé** avant toute action :
 
 ```python
 AUTHORIZED_NETWORKS = [
@@ -266,88 +266,81 @@ AUTHORIZED_NETWORKS = [
 ]
 ```
 
-Les résolutions DNS sont supportées (ex: `lab-target` → `172.19.0.x`).
+### **Isolation des conteneurs**
 
-### Isolation des conteneurs
+- Chaque microservice tourne en **non-root**.
+- Réseaux Docker isolés (`mongo_net` est interne).
+- Limites strictes de CPU/mémoire.
 
-- Chaque microservice tourne dans son propre conteneur **non-root**
-- Réseaux Docker isolés : `mongo_net` est `internal: true`
-- Limites de ressources CPU/Mémoire configurées
-- Healthchecks sur tous les services
+### **Journalisation et traçabilité**
 
-### Gestion des secrets
+- **Tous les logs** sont stockés dans MongoDB.
+- **Preuves d'exploitation** horodatées et signées.
+- **Rapports** générés avec métadonnées (qui, quand, quoi).
 
-- Variables d'environnement dans `.env` (hors versionnement)
-- Clés API OSINT configurables
-- Aucune donnée d'identification hardcodée
+### **Éthique et légalité**
 
-### Journalisation
-
-- Toutes les actions sont enregistrées dans MongoDB
-- Logs en temps réel dans le dashboard
-- Rapport de campagne structuré
+- **Utilisation uniquement sur des cibles autorisées**.
+- **Interdit** pour des attaques non éthiques ou illégales.
+- **Respect des RGPD** et lois locales sur la cybersécurité.
 
 ---
 
 ## Développement
 
-### Structure du projet
+### **Structure du projet**
 
 ```
 ├── backend/
 │   └── microservices/
 │       ├── gateway/              # API Gateway (FastAPI)
-│       ├── dashboard-service/    # Dashboard + MongoDB + campagnes
+│       ├── dashboard-service/    # Dashboard + MongoDB
 │       ├── network-scanner/      # Scan réseau (Nmap)
-│       ├── bruteforce-scanner/   # Brute-force SSH/FTP/HTTP
-│       ├── sqlmap-service/       # SQL injection (sqlmap CLI)
-│       ├── msf-service/          # Metasploit integration
-│       ├── vuln-scanner/         # CVE lookup
-│       └── wifi-scanner/         # Wi-Fi scan
+│       ├── enum-service/         # Énumération avancée
+│       ├── exploit-generator/    # Génération d'exploits
+│       ├── postex-handler/       # Post-exploitation
+│       ├── privesc-service/      # Élévation de privilèges
+│       ├── report-generator/     # Génération de rapports
+│       └── c2-service/           # Command & Control (simulé)
 ├── frontend/
 │   └── src/
-│       ├── components/           # Composants React
-│       │   ├── CampaignsView.jsx # Campagne 5 phases
-│       │   ├── SqlmapView.jsx    # Interface sqlmap
-│       │   ├── AuditView.jsx     # Audit complet
-│       │   ├── AuthorizationsView.jsx # Gestion autorisations
-│       │   └── Common/           # Composants partagés
+│       ├── components/
+│       │   ├── CampaignView.jsx    # Vue campagne complète
+│       │   ├── ExploitView.jsx    # Lancement d'exploits
+│       │   ├── PostExView.jsx     # Post-exploitation
+│       │   └── ReportView.jsx     # Génération de rapports
 │       └── shared.js             # Configuration API
-├── sqli-lab/
-│   ├── app/                      # PHP vulnérable
-│   │   ├── lab/                  # Pages /lab/ (SQLi, XSS, LFI, CMDi, Upload)
-│   │   ├── search.php            # SQLi GET
-│   │   └── login.php             # SQLi POST
-│   └── db/                       # Initialisation MySQL
-├── docker-compose.yml            # Orchestration complète
+├── lab-environments/
+│   ├── linux-target/             # Machine Linux vulnérable
+│   └── windows-target/           # Machine Windows vulnérable
+├── docker-compose.yml            # Orchestration
 └── .env.example                  # Variables d'environnement
 ```
 
-### Commandes utiles
+### **Commandes utiles**
 
 ```bash
-# Rebuild d'un service spécifique
-docker-compose build sqlmap-service
-docker-compose up -d sqlmap-service
+# Rebuild un service spécifique
+docker-compose build exploit-generator
+docker-compose up -d exploit-generator
 
 # Voir les logs d'un service
-docker-compose logs -f msf-service
+docker-compose logs -f postex-handler
 
-# Tester l'API
-curl http://localhost:8000/health
+# Lancer un scan réseau
+curl -X POST "http://localhost:8000/api/scan/network" -H "Content-Type: application/json" -d '{"target":"192.168.1.100","ports":"1-1000"}'
 
-# Tester sqlmap sur une cible lab
-curl -X POST "http://localhost:8000/api/sqlmap/scan?url=http://sqli-lab-web/lab/union.php%3Fid%3D1&technique=union_query&risk=3&level=3"
+# Lancer un exploit Metasploit
+curl -X POST "http://localhost:8000/api/exploit/launch" -H "Content-Type: application/json" -d '{"target":"192.168.1.100","exploit":"eternalblue","payload":"windows/x64/meterpreter/reverse_tcp"}'
 ```
 
-### Ajouter une page vulnérable
+### **Ajouter un exploit personnalisé**
 
-1. Créer le fichier PHP dans `sqli-lab/app/lab/`
-2. Si le conteneur est déjà en cours d'exécution, exécuter dans le conteneur :
+1. Créer un nouveau module dans `backend/microservices/exploit-generator/exploits/`.
+2. Définir la classe Python pour l'exploit (héritant de `BaseExploit`).
+3. Ajouter l'entrée dans le registre `EXPLOITS_REGISTRY`.
+4. Rebuild :
    ```bash
-   docker exec sqli_lab_web bash -c 'cat > /var/www/html/lab/mapage.php << '\''EOF'\''
-   <?php ... ?>
-   EOF'
+   docker-compose build exploit-generator
+   docker-compose up -d exploit-generator
    ```
-3. Ajouter l'entrée dans le registre `TARGETS_REGISTRY` dans `backend/microservices/dashboard-service/main.py`
-4. Rebuild : `docker-compose build dashboard-service && docker-compose up -d dashboard-service`
