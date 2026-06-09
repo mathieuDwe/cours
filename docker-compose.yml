@@ -65,6 +65,8 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - backend_net
       - mongo_net
@@ -415,6 +417,7 @@ services:
       - "${SQLI_LAB_PORT:-8081}:80"
     volumes:
       - ./sqli-lab/app:/var/www/html
+      - ./lab/webapp:/var/www/html/lab
     depends_on:
       sqli-lab-db:
         condition: service_healthy
@@ -425,6 +428,76 @@ services:
         limits:
           cpus: "0.5"
           memory: "128M"
+
+  # ============================================================
+  # Lab Target — Cible multi-services pour tests
+  # SSH, FTP, Telnet, HTTP, Samba + 30 ports ouverts
+  # Utilisé par : network-scanner, bruteforce-scanner, msf-service
+  # ============================================================
+  lab-target:
+    build:
+      context: ./lab/target
+      dockerfile: Dockerfile
+    container_name: lab_target
+    restart: unless-stopped
+    ports:
+      - "${LAB_SSH_PORT:-2222}:22"
+      - "${LAB_FTP_PORT:-2121}:21"
+      - "${LAB_TELNET_PORT:-2323}:23"
+      - "${LAB_HTTP_PORT:-8080}:80"
+    expose:
+      # Ports internes pour les microservices
+      - "22"   # SSH
+      - "21"   # FTP
+      - "23"   # Telnet
+      - "25"   # SMTP
+      - "53"   # DNS
+      - "80"   # HTTP
+      - "110"  # POP3
+      - "139"  # NetBIOS
+      - "143"  # IMAP
+      - "443"  # HTTPS
+      - "445"  # Samba
+      - "993"  # IMAPS
+      - "995"  # POP3S
+      - "1433" # MSSQL
+      - "1521" # Oracle
+      - "2049" # NFS
+      - "3306" # MySQL
+      - "3389" # RDP
+      - "5432" # PostgreSQL
+      - "5900" # VNC
+      - "6379" # Redis
+      - "8080" # HTTP-Alt
+      - "8443" # HTTPS-Alt
+      - "9090" # Webadmin
+      - "27017"# MongoDB
+      - "5000" # Flask
+      - "3000" # Node.js
+      - "8000" # SimpleHTTP
+      - "9200" # Elasticsearch
+      - "5601" # Kibana
+      - "389"  # LDAP
+      - "636"  # LDAPS
+      - "88"   # Kerberos
+      - "464"  # Kerberos kpasswd
+      - "161"  # SNMP
+      - "162"  # SNMP trap
+    cap_add:
+      - NET_BIND_SERVICE
+    networks:
+      - backend_net
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "256M"
+    healthcheck:
+      test: ["CMD", "sh", "-c", "nc -z 127.0.0.1 22"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
 
 volumes:
   mongo_data:

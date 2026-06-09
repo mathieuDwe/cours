@@ -1,10 +1,28 @@
-"""Target authorization guard."""
+"""Target authorization guard. Supports IP addresses and hostnames."""
+import socket
 from ipaddress import ip_address, ip_network
 
 
-def target_in_cidrs(target: str, cidrs: list[str]) -> bool:
+def _resolve_target(target: str) -> str | None:
+    """Tente de résoudre un hostname en IP. Retourne l'IP ou None."""
     try:
-        ip = ip_address(target)
+        ip_address(target)
+        return target
+    except ValueError:
+        pass
+    try:
+        ip = socket.gethostbyname(target)
+        return ip
+    except (socket.gaierror, OSError):
+        return None
+
+
+def target_in_cidrs(target: str, cidrs: list[str]) -> bool:
+    ip_str = _resolve_target(target)
+    if ip_str is None:
+        return False
+    try:
+        ip = ip_address(ip_str)
     except ValueError:
         return False
     for cidr in cidrs:

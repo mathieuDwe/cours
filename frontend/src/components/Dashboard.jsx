@@ -483,11 +483,14 @@ export default function Dashboard({ onNavigate }) {
     };
   }, []);
 
-  // ─── Compute active services ───
+  // ─── Compute active services count from array ───
   useEffect(() => {
     if (!data) return;
-    // Read active services from API data; null if not provided
-    const count = data.active_services ?? null;
+    // data.active_services is an array of {name, status} objects; count how many are "ok"
+    const svcArr = data.active_services;
+    const count = Array.isArray(svcArr)
+      ? svcArr.filter((s) => s?.status === 'ok').length
+      : null;
     setActiveServices(count);
   }, [data]);
 

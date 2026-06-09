@@ -12,8 +12,11 @@ import MetasploitView from './components/MetasploitView.jsx';
 import ReportsView from './components/ReportsView.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import LabStatus from './components/LabStatus.jsx';
+import LabView from './components/LabView.jsx';
 import LoginView from './components/LoginView.jsx';
 import SessionLock from './components/SessionLock.jsx';
+import ProfileView from './components/ProfileView.jsx';
+import AuthorizationsView from './components/AuthorizationsView.jsx';
 
 /* ─── MainApp: View Switcher with Auth Guard ─── */
 function MainApp() {
@@ -60,6 +63,9 @@ function MainApp() {
         {view === 'metasploit' && <MetasploitView />}
         {view === 'reports' && <ReportsView />}
         {view === 'automation' && <AutomationView />}
+        {view === 'profile' && <ProfileView />}
+        {view === 'authorizations' && <AuthorizationsView />}
+        {view === 'lab' && <LabView onNavigate={handleNavigate} />}
         {(view === 'audit' || view === 'scan' || view === 'ip' || view === 'vuln' || view === 'bruteforce' || view === 'wifi') && <AuditView initialMode={initialMode} />}
 
         <LabStatus />

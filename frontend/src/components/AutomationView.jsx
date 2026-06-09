@@ -8,6 +8,7 @@ import {
   PieChart, Activity as ActivityIcon, Users, Shield
 } from 'lucide-react';
 import { apiUrl, parsePortsInput, parseTargets } from '../shared.js';
+import LabFillButton from './LabFillButton.jsx';
 
 export default function AutomationView() {
   const [targetsInput, setTargetsInput] = useState('192.168.1.0/24');
@@ -249,17 +250,26 @@ export default function AutomationView() {
       addLog('⚠ Brute-force ignore: aucun hote a tester');
     }
 
-    // ── Phase 4: SQLMap ──
+      // ── Phase 4: SQLMap ──
     if (enableSqlmap) {
       setCurrentStep('sqlmap');
       addLog('▶ sqlmap...');
       try {
         const sqlUrl = 'http://sqli-lab-web:80/search.php?q=test';
-        sqlData = await apiPost('/api/sqlmap/scan', {
-          url: sqlUrl,
-          risk: 1,
-          level: 1,
-        }, 120000);
+        const params = new URLSearchParams();
+        params.set('url', sqlUrl);
+        params.set('risk', '1');
+        params.set('level', '1');
+        const sqlRes = await fetch(`${apiUrl}/api/sqlmap/scan?${params.toString()}`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(120000),
+        });
+        if (!sqlRes.ok) {
+          const err = await sqlRes.json().catch(() => ({ detail: `HTTP ${sqlRes.status}` }));
+          const detail = typeof err.detail === 'string' ? err.detail : Array.isArray(err.detail) ? err.detail.map(e => e.msg).join('; ') : `Erreur HTTP ${sqlRes.status}`;
+          throw new Error(detail);
+        }
+        sqlData = await sqlRes.json();
         if (sqlData.is_vulnerable) {
           addLog(`  ⚠ ${sqlData.vulnerabilities.length} injection(s) SQL detectee(s) !`);
           for (const v of sqlData.vulnerabilities) {
@@ -501,7 +511,10 @@ export default function AutomationView() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="text-[10px] font-semibold text-[#ff0040] uppercase tracking-[0.15em]">Cible(s) / Reseau(x)</label>
+              <label className="text-[10px] font-semibold text-[#ff0040] uppercase tracking-[0.15em] flex items-center gap-2">
+                Cible(s) / Reseau(x)
+                <LabFillButton multiple onFill={(v) => setTargetsInput(v)} />
+              </label>
               <input type="text" value={targetsInput} onChange={(e) => setTargetsInput(e.target.value)} placeholder="192.168.1.0/24, 10.0.0.5"
                 className="cyber-input mt-1.5 w-full" />
             </div>

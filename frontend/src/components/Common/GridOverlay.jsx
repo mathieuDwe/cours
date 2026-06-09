@@ -7,8 +7,8 @@ export default function GridOverlay() {
       style={{
         zIndex: 1,
         backgroundImage: `
-          linear-gradient(rgba(255, 0, 64, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(0, 64, 255, 0.03) 1px, transparent 1px)
+          linear-gradient(rgba(0, 26, 77, 0.04) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(0, 64, 255, 0.04) 1px, transparent 1px)
         `,
         backgroundSize: '40px 40px',
         opacity: 0.5,

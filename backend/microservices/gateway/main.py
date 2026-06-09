@@ -19,7 +19,7 @@ SERVICE_ROUTES: dict[str, str] = {
     "/api/ip/": "http://network-scanner:8001",
     "/api/vulns/": "http://vuln-scanner:8002",
     "/api/bruteforce/": "http://bruteforce-scanner:8003",
-    "/api/wifi/": "http://localhost:8004",
+    "/api/wifi/": "http://host.docker.internal:8004",
     "/api/msf/": "http://msf-service:8005",
     "/api/sqlmap/": "http://sqlmap-service:8006",
     "/api/dashboard": "http://dashboard-service:8007",
@@ -32,6 +32,8 @@ SERVICE_ROUTES: dict[str, str] = {
     "/api/campaign-signatures": "http://dashboard-service:8007",
     "/api/campaign-signatures/": "http://dashboard-service:8007",
     "/api/config/": "http://dashboard-service:8007",
+    "/api/authorizations": "http://dashboard-service:8007",
+    "/api/authorizations/": "http://dashboard-service:8007",
     "/api/lab/": "http://dashboard-service:8007",
     "/health": "",  # handled locally
 }
@@ -86,6 +88,7 @@ async def _proxy_request(method: str, path: str, request: Request) -> Response:
 
     target_url = f"{base_url}{path}"
     query_params = dict(request.query_params)
+    # Read and cache body once (Starlette caches internally, but explicit is safer)
     body_bytes = await request.body()
 
     try:

@@ -1,0 +1,4 @@
+AuthType Basic
+AuthName "Administration Lab"
+AuthUserFile /etc/apache2/.htpasswd
+Require valid-user

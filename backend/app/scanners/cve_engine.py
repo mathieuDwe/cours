@@ -119,6 +119,7 @@ async def lookup_cve_nvd(product: str, version: str) -> list[dict[str, Any]]:
         pass
 
     # 2. API NVD en PRIORITÉ (source officielle et à jour)
+    nvd_found_cves = None
     try:
         encoded_product = quote(product)
         encoded_version = quote(version)
@@ -153,20 +154,25 @@ async def lookup_cve_nvd(product: str, version: str) -> list[dict[str, Any]]:
                             "severity": severity,
                             "description": desc[:300] if desc else "No description available.",
                         })
-                    # Sauvegarder en cache MongoDB pour les prochaines requêtes
-                    try:
-                        await db.cve_cache.update_one(
-                            {"key": f"{product}:{version}"},
-                            {"$set": {"cves": cves, "product": product, "version": version, "source": "nvd_api"}},
-                            upsert=True,
-                        )
-                    except Exception:
-                        pass
-                    return cves
+                    # Ne retourner les CVE que si l'API en a trouvé
+                    if cves:
+                        # Sauvegarder en cache MongoDB pour les prochaines requêtes
+                        try:
+                            await db.cve_cache.update_one(
+                                {"key": f"{product}:{version}"},
+                                {"$set": {"cves": cves, "product": product, "version": version, "source": "nvd_api"}},
+                                upsert=True,
+                            )
+                        except Exception:
+                            pass
+                        return cves
+                    else:
+                        # NVD a répondu 200 mais sans résultats → marquer pour fallback
+                        nvd_found_cves = []
     except Exception:
         pass
 
-    # 3. Cache embarqué (fallback si API NVD indisponible)
+    # 3. Cache embarqué (fallback si API NVD indisponible ou sans résultats)
     for prod_name, versions in EMBEDDED_CVE_DB.items():
         if prod_name.lower() == product.lower() or product.lower() in prod_name.lower():
             if version in versions:

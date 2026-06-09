@@ -12,6 +12,7 @@ import {
 import { apiUrl, parsePortsInput, parseTargets, MODES } from '../shared.js';
 import NetworkGraph from './NetworkGraph.jsx';
 import VulnChart from './VulnChart.jsx';
+import LabFillButton from './LabFillButton.jsx';
 
 export default function AuditView({ initialMode }) {
   const [scopes, setScopes] = useState([]);
@@ -19,7 +20,6 @@ export default function AuditView({ initialMode }) {
   const [mode, setMode] = useState(initialMode || 'scan');
   const [target, setTarget] = useState('192.168.1.50');
   const [portsInput, setPortsInput] = useState('22, 80, 443, 8080');
-  const [bfService, setBfService] = useState('SSH');
   const [bfUsernames, setBfUsernames] = useState('admin, root, user');
   const [bfPasswords, setBfPasswords] = useState('password123, admin, root, 123456');
 
@@ -121,9 +121,16 @@ export default function AuditView({ initialMode }) {
     addLog(`Lancement du scan SQL Injection sur ${sqlUrl}`);
     addLog(`Technique: ${sqlTechnique || 'toutes'} | Risk: ${sqlRisk}/3 | Level: ${sqlLevel}/5`);
     try {
-      const res = await fetch(`${apiUrl}/api/sqlmap/scan`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: sqlUrl, technique: sqlTechnique || null, risk: sqlRisk, level: sqlLevel, data: sqlData || null, cookie: sqlCookie || null }),
+      const params = new URLSearchParams();
+      params.set('url', sqlUrl);
+      if (sqlTechnique) params.set('technique', sqlTechnique);
+      params.set('risk', String(sqlRisk));
+      params.set('level', String(sqlLevel));
+      if (sqlData) params.set('data', sqlData);
+      if (sqlCookie) params.set('cookie', sqlCookie);
+
+      const res = await fetch(`${apiUrl}/api/sqlmap/scan?${params.toString()}`, {
+        method: 'POST',
       });
       if (res.ok) {
         const data = await res.json();
@@ -139,8 +146,9 @@ export default function AuditView({ initialMode }) {
         addLog(`Scan terminé en ${data.duration_seconds}s — ${data.total_requests} requêtes`);
         setResults({ ...data, type: 'sqlmap' }); setIsRunning(false); setProgress(100);
       } else {
-        const err = await res.json();
-        addLog(`[ERREUR] ${err.detail || 'Échec du scan'}`); setIsRunning(false);
+        const err = await res.json().catch(() => ({}));
+        const detail = typeof err.detail === 'string' ? err.detail : Array.isArray(err.detail) ? err.detail.map(e => e.msg).join('; ') : `Erreur HTTP ${res.status}`;
+        addLog(`[ERREUR] ${detail}`); setIsRunning(false);
       }
     } catch (e) {
       addLog(`[ERREUR] ${e.message}`);
@@ -151,7 +159,7 @@ export default function AuditView({ initialMode }) {
 
   const runStandardScan = async (overrideMode) => {
     const effectiveMode = overrideMode || mode;
-    const modeLabel = effectiveMode === 'scan' ? 'Scan de ports' : `Bruteforce ${bfService}`;
+    const modeLabel = effectiveMode === 'scan' ? 'Scan de ports' : 'Bruteforce multi-services';
     const parsedEntries = effectiveMode === 'scan' ? parsePortsInput(portsInput, target) : [];
     const allTargets = parsedEntries.length > 0 ? parsedEntries.map(e => e.target) : parseTargets(target);
 
@@ -328,16 +336,16 @@ export default function AuditView({ initialMode }) {
     } else {
       const users = bfUsernames.split(',').map(u => u.trim()).filter(Boolean);
       const passes = bfPasswords.split(',').map(p => p.trim()).filter(Boolean);
-      addLog(`Phase 2: Brute-force réel sur ${bfService} — ${allTargets.join(', ')}`);
-      addLog(`Seuils: ${users.length * passes.length} tentatives.`);
+      addLog(`Phase 2: Brute-force multi-services sur ${allTargets.join(', ')}`);
+      addLog(`Services: SSH(22), FTP(21), HTTP(80), HTTPS(443)`);
+      addLog(`Tentatives: ${users.length} users × ${passes.length} passwords × 4 services`);
 
       try {
         const bfRes = await fetch(`${apiUrl}/api/bruteforce/start`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             host: allTargets[0],
-            service: bfService,
-            port: bfService === 'SSH' ? 22 : bfService === 'FTP' ? 21 : 80,
+            service: "ALL",
             usernames: users,
             passwords: passes,
             delay_ms: 300,
@@ -361,17 +369,19 @@ export default function AuditView({ initialMode }) {
           }
 
           setProgress(100);
-          addLog(`[FIN] Bruteforce terminé — ${bfData.attempts} tentatives en ${bfData.duration_seconds.toFixed(1)}s.`);
+          addLog(`[FIN] Bruteforce terminé — ${bfData.attempts || bfData.duration_seconds} tentatives en ${bfData.duration_seconds?.toFixed(1) || '?'}s.`);
           setIsRunning(false);
           setResults({
-            type: 'bruteforce', target: allTargets.join(', '), service: bfService,
+            type: 'bruteforce', target: allTargets.join(', '), service: 'ALL',
             timestamp: new Date().toLocaleString(),
             success: bfData.success, credentials: bfData.credentials,
+            services: bfData.services,
             attemptsCount: bfData.attempts,
             duration_seconds: bfData.duration_seconds,
             mitreMapping: [
               { tactic: 'Credential Access', technique: 'T1110.001 - Password Guessing' },
-              ...(bfData.service === 'SSH' ? [{ tactic: 'Lateral Movement', technique: 'T1021.004 - SSH' }] : []),
+              ...(bfData.services?.some(s => s.service === 'SSH' && s.success)
+                ? [{ tactic: 'Lateral Movement', technique: 'T1021.004 - SSH' }] : []),
             ],
           });
         } else {
@@ -403,15 +413,15 @@ export default function AuditView({ initialMode }) {
     const bfTargets = parseTargets(target);
     const users = bfUsernames.split(',').map(u => u.trim()).filter(Boolean);
     const passes = bfPasswords.split(',').map(p => p.trim()).filter(Boolean);
-    addLog(`Brute-force ${bfService} sur ${bfTargets.join(', ')}`);
-    addLog(`Seuils: ${users.length * passes.length} tentatives.`);
+    addLog(`Brute-force multi-services sur ${bfTargets.join(', ')}`);
+    addLog(`Services: SSH(22), FTP(21), HTTP(80), HTTPS(443)`);
+    addLog(`Tentatives: ${users.length} users × ${passes.length} passwords × 4 services`);
     try {
       const bfRes = await fetch(`${apiUrl}/api/bruteforce/start`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           host: bfTargets[0],
-          service: bfService,
-          port: bfService === 'SSH' ? 22 : bfService === 'FTP' ? 21 : 80,
+          service: "ALL",
           usernames: users,
           passwords: passes,
           delay_ms: 300,
@@ -428,7 +438,7 @@ export default function AuditView({ initialMode }) {
         } else if (bfData.error) {
           addLog(`[ERREUR] ${bfData.error}`);
         }
-        addLog(`[OK] Bruteforce terminé — ${bfData.attempts} tentatives en ${bfData.duration_seconds?.toFixed(1)}s.`);
+        addLog(`[OK] Bruteforce terminé — ${bfData.attempts || ''} tentatives en ${bfData.duration_seconds?.toFixed(1)}s.`);
       } else {
         const err = await bfRes.json();
         addLog(`[ERREUR] ${err.detail || 'Échec du bruteforce'}`);
@@ -1013,10 +1023,21 @@ export default function AuditView({ initialMode }) {
       }
     } else {
       // Bruteforce results
-      text += `\nService    : ${results.service}\n`;
+      text += `\nService    : Multi-services (SSH, FTP, HTTP, HTTPS)\n`;
       text += `Cible(s)   : ${results.target}\n`;
-      text += `Tentatives : ${results.attemptsCount}\n`;
-      text += `Statut     : ${results.success ? '⚠ VULNÉRABLE (accès trouvé)' : '✓ SÉCURISÉ (aucun accès)'}\n`;
+      if (results.services) {
+        text += `\nDétail par service :\n`;
+        results.services.forEach(s => {
+          const status = s.success ? '⚠ VULNÉRABLE' : (s.status === 'error' ? `✗ ${s.error}` : '✓ SÉCURISÉ');
+          text += `  ${s.service}:${s.port} → ${status}`;
+          if (s.success && s.credentials) {
+            text += ` (${s.credentials.user}:${s.credentials.pass})`;
+          }
+          text += ` — ${s.attempts} tentatives\n`;
+        });
+      }
+      text += `\nTentatives : ${results.services?.reduce((a, s) => a + s.attempts, 0) || results.attemptsCount || 0}\n`;
+      text += `Statut     : ${results.success ? '⚠ VULNÉRABLE (accès trouvé sur un ou plusieurs services)' : '✓ SÉCURISÉ (aucun accès)'}\n`;
       if (results.success && results.credentials) {
         text += `\nIdentifiants trouvés :\n`;
         text += `  Utilisateur : ${results.credentials.user}\n`;
@@ -1148,7 +1169,19 @@ export default function AuditView({ initialMode }) {
 
           {mode !== 'sqlmap' && (
             <div className="form-group">
-              <label>🎯 Hôte(s) / IP(s)</label>
+              <label className="flex items-center gap-2">
+                🎯 Hôte(s) / IP(s)
+                <LabFillButton
+                  feature={
+                    mode === 'bruteforce' ? 'bruteforce-ssh' :
+                    mode === 'full' ? null :
+                    mode === 'wifi' ? null :
+                    'network-scan'
+                  }
+                  multiple={mode === 'full' || mode === 'ip'}
+                  onFill={(v) => setTarget(v)}
+                />
+              </label>
               <input type="text" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="192.168.1.50, 10.0.0.5, 192.168.1.0/24" />
               <div className="form-help">Séparez plusieurs cibles par des virgules</div>
             </div>
@@ -1174,7 +1207,10 @@ export default function AuditView({ initialMode }) {
                 </div>
               </div>
               <div className="form-group">
-                <label>🌐 URL cible</label>
+                <label className="flex items-center gap-2">
+                  🌐 URL cible
+                  <LabFillButton feature="sqli" onFill={(v) => setSqlUrl(v)} />
+                </label>
                 <input type="text" value={sqlUrl} onChange={(e) => setSqlUrl(e.target.value)} placeholder="http://example.com/page.php?id=1" />
               </div>
               <div className="grid grid-cols-3 gap-3">
@@ -1224,11 +1260,16 @@ export default function AuditView({ initialMode }) {
 
           {(mode === 'bruteforce' || mode === 'full') && (
             <div className="space-y-3">
-              <div className="form-group">
-                <label>🔓 Service</label>
-                <select value={bfService} onChange={(e) => setBfService(e.target.value)}>
-                  {['SSH','FTP','SFTP','Telnet','RDP'].map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
+              <div className="flex items-center gap-3 px-3 py-2 rounded-lg bg-[rgba(0,255,65,0.04)] border border-[rgba(0,255,65,0.1)]">
+                <span className="text-[10px] font-mono font-bold text-[#00ff41] tracking-wider uppercase">
+                  🎯 Services testés
+                </span>
+                <div className="flex gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[rgba(0,180,216,0.1)] text-[#00b4d8] border border-[rgba(0,180,216,0.2)]">SSH:22</span>
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[rgba(0,180,216,0.1)] text-[#00b4d8] border border-[rgba(0,180,216,0.2)]">FTP:21</span>
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[rgba(0,180,216,0.1)] text-[#00b4d8] border border-[rgba(0,180,216,0.2)]">HTTP:80</span>
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[rgba(0,180,216,0.1)] text-[#00b4d8] border border-[rgba(0,180,216,0.2)]">HTTPS:443</span>
+                </div>
               </div>
               <div className="form-group">
                 <label>👤 Utilisateurs</label>
@@ -1294,7 +1335,10 @@ export default function AuditView({ initialMode }) {
           {mode === 'msf' && (
             <div className="space-y-3">
               <div className="form-group">
-                <label>🎯 Cible (IP/Hostname)</label>
+                <label className="flex items-center gap-2">
+                  🎯 Cible (IP/Hostname)
+                  <LabFillButton feature="metasploit" onFill={(v) => setMsfTarget(v)} />
+                </label>
                 <input type="text" value={msfTarget} onChange={(e) => setMsfTarget(e.target.value)} placeholder="192.168.1.50" />
               </div>
               <div className="grid grid-cols-2 gap-3">

@@ -2,6 +2,7 @@
 dashboard-service microservice
 Dashboard aggregation, Campaign/Scope/Audit-log CRUD, config, lab status, and auth.
 """
+import asyncio
 import hashlib
 import json
 import os
@@ -17,6 +18,14 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from pydantic import BaseModel
 
+from authorizations import (
+    create_authorization,
+    list_authorizations,
+    get_authorization,
+    delete_authorization,
+    validate_authorization,
+    update_authorization_signature,
+)
 from db.mongo import get_database, connect_mongo, close_mongo
 from scope_guard import all_targets_authorized
 
@@ -37,6 +46,14 @@ class RegisterRequest(BaseModel):
     username: str
     password: str
     full_name: str = ""
+
+class ChangeUsernameRequest(BaseModel):
+    new_username: str
+    password: str
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -94,7 +111,7 @@ class SqlmapProgressStore:
 AUTHORIZED_NETWORKS = [
     "127.0.0.0/8", "192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12",
 ]
-ENABLE_PHASE2 = False
+ENABLE_PHASE2 = os.environ.get("ENABLE_PHASE2_AUTH_TESTS", "false").lower() in ("true", "1", "yes")
 MAX_PORTS = 100
 
 
@@ -165,6 +182,60 @@ async def register(payload: RegisterRequest) -> TokenResponse:
 @app.get("/api/auth/verify")
 async def verify_token(current_user: dict = Depends(get_current_user)):
     return {"valid": True, "username": current_user["username"], "user_id": current_user["user_id"]}
+
+
+@dataclass
+class _ChangeResult:
+    message: str
+    username: str | None = None
+
+
+@app.post("/api/auth/change-username")
+async def change_username(payload: ChangeUsernameRequest,
+                          current_user: dict = Depends(get_current_user)) -> _ChangeResult:
+    try:
+        db = get_database()
+        user = await db.users.find_one({"username": current_user["username"]}, {"_id": 0})
+        if not user:
+            raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+        if not pwd_context.verify(payload.password, user["hashed_password"]):
+            raise HTTPException(status_code=403, detail="Mot de passe incorrect")
+        existing = await db.users.find_one({"username": payload.new_username}, {"_id": 0})
+        if existing:
+            raise HTTPException(status_code=409, detail="Ce nom d'utilisateur est deja pris")
+        await db.users.update_one(
+            {"username": current_user["username"]},
+            {"$set": {"username": payload.new_username}},
+        )
+        return _ChangeResult(message="Identifiant modifie avec succes", username=payload.new_username)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/auth/change-password")
+async def change_password(payload: ChangePasswordRequest,
+                          current_user: dict = Depends(get_current_user)) -> _ChangeResult:
+    try:
+        db = get_database()
+        user = await db.users.find_one({"username": current_user["username"]}, {"_id": 0})
+        if not user:
+            raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+        if not pwd_context.verify(payload.current_password, user["hashed_password"]):
+            raise HTTPException(status_code=403, detail="Mot de passe actuel incorrect")
+        if len(payload.new_password) < 4:
+            raise HTTPException(status_code=400, detail="Nouveau mot de passe trop court (min 4 caracteres)")
+        hashed = pwd_context.hash(payload.new_password)
+        await db.users.update_one(
+            {"username": current_user["username"]},
+            {"$set": {"hashed_password": hashed}},
+        )
+        return _ChangeResult(message="Mot de passe modifie avec succes")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ======================== Audit Helper ========================
@@ -283,6 +354,147 @@ async def lab_status() -> dict:
     except Exception as e:
         return {"running": False, "status_code": 0, "url": lab_url,
                 "type": "acme_store", "has_search": False, "error": str(e)}
+
+
+TARGETS_REGISTRY = [
+    {
+        "id": "lab-target",
+        "name": "Lab Target (multi-services)",
+        "hostname": "lab-target",
+        "description": "Cible exposant SSH, FTP, Telnet, HTTP, Samba et 30+ ports",
+        "features": ["network-scan", "bruteforce-ssh", "bruteforce-ftp", "bruteforce-http",
+                     "vuln-scan", "metasploit", "port-scan"],
+        "services": [
+            {"name": "SSH",  "port": 22,  "protocol": "ssh",   "creds": "root/root, admin/admin, user/123456"},
+            {"name": "FTP",  "port": 21,  "protocol": "ftp",   "creds": "anonymous, admin/admin, user/123456"},
+            {"name": "Telnet","port": 23, "protocol": "telnet","creds": "root/root"},
+            {"name": "HTTP",  "port": 80,  "protocol": "http",  "note": "Basic Auth sur /admin/ — admin/admin"},
+            {"name": "Samba", "port": 445, "protocol": "smb",   "creds": "admin/admin, user/123456"},
+        ],
+    },
+    {
+        "id": "sqli-lab",
+        "name": "SQLi Lab — ACME Store",
+        "hostname": "sqli-lab-web",
+        "description": "Application web vulnérable avec SQLi, XSS, LFI, injections",
+        "features": ["sqli", "xss", "lfi", "cmd-injection", "file-upload", "web-auth"],
+        "services": [
+            {"name": "SQLi Search",  "path": "/search.php?q=",  "method": "GET",  "param": "q"},
+            {"name": "SQLi UNION",   "path": "/lab/union.php?id=", "method": "GET", "param": "id"},
+            {"name": "SQLi Category","path": "/products.php?category=", "method": "GET", "param": "category"},
+            {"name": "SQLi Login",   "path": "/login.php",      "method": "POST", "params": "username,password"},
+            {"name": "XSS Réfléchi",  "path": "/lab/xss.php?msg=", "method": "GET"},
+            {"name": "XSS Stocké",    "path": "/lab/stored_xss.php", "method": "POST"},
+            {"name": "LFI",           "path": "/lab/lfi.php?file=", "method": "GET"},
+            {"name": "Cmd Injection", "path": "/lab/cmd.php?host=", "method": "GET"},
+            {"name": "Form Login",    "path": "/lab/form_login.php", "method": "POST"},
+            {"name": "File Upload",   "path": "/lab/upload.php", "method": "POST"},
+        ],
+    },
+]
+
+
+@app.get("/api/lab/targets")
+async def lab_targets() -> list[dict]:
+    """Retourne la liste des cibles lab disponibles et leurs services.
+
+    Pour ajouter une cible : ajoutez un dictionnaire à TARGETS_REGISTRY.
+    Le frontend l'affichera automatiquement dans la page Lab.
+    """
+    # Vérifier la disponibilité de chaque cible
+    import aiohttp
+    results = []
+    for target in TARGETS_REGISTRY:
+        t = dict(target)
+        t["available"] = False
+        try:
+            url = f"http://{target['hostname']}:80/"
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as session:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=3)) as resp:
+                    t["available"] = resp.status == 200
+                    t["status_code"] = resp.status
+        except Exception:
+            t["available"] = False
+            t["status_code"] = 0
+        results.append(t)
+    return results
+
+
+# ======================== Authorizations (Signatures) ========================
+
+
+class AuthorizationCreate(BaseModel):
+    reference: str = ""
+    client_name: str = ""
+    scope: str = ""
+    targets: str = ""
+    valid_from: str = ""
+    valid_until: str = ""
+    signed_by: str = ""
+    notes: str = ""
+    signature_image: str | None = None
+    active: bool = True
+
+
+class AuthorizationValidate(BaseModel):
+    reference: str
+
+
+class AuthorizationSignatureUpdate(BaseModel):
+    signature_image: str | None = None
+
+
+@app.post("/api/authorizations", status_code=status.HTTP_201_CREATED)
+async def api_create_authorization(payload: AuthorizationCreate,
+                                   current_user: dict = Depends(get_current_user)) -> dict:
+    auth = await create_authorization(get_database, payload.model_dump())
+    await log_action("authorization_create", "allowed", metadata={"auth_id": auth["id"]})
+    return auth
+
+
+@app.get("/api/authorizations")
+async def api_list_authorizations(current_user: dict = Depends(get_current_user)) -> list[dict]:
+    return await list_authorizations(get_database)
+
+
+@app.get("/api/authorizations/{auth_id}")
+async def api_get_authorization(auth_id: str,
+                                current_user: dict = Depends(get_current_user)) -> dict:
+    auth = await get_authorization(get_database, auth_id)
+    if not auth:
+        raise HTTPException(status_code=404, detail="Autorisation introuvable")
+    return auth
+
+
+@app.delete("/api/authorizations/{auth_id}")
+async def api_delete_authorization(auth_id: str,
+                                   current_user: dict = Depends(get_current_user)) -> dict:
+    deleted = await delete_authorization(get_database, auth_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Autorisation introuvable")
+    await log_action("authorization_delete", "allowed", metadata={"auth_id": auth_id})
+    return {"status": "deleted", "id": auth_id}
+
+
+@app.patch("/api/authorizations/{auth_id}/signature")
+async def api_update_authorization_signature(auth_id: str,
+                                              payload: AuthorizationSignatureUpdate,
+                                              current_user: dict = Depends(get_current_user)) -> dict:
+    updated = await update_authorization_signature(get_database, auth_id, payload.signature_image)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Autorisation introuvable")
+    await log_action("authorization_signature_update", "allowed", metadata={"auth_id": auth_id})
+    auth = await get_authorization(get_database, auth_id)
+    return {"status": "updated", "authorization": auth}
+
+
+@app.post("/api/authorizations/validate")
+async def api_validate_authorization(payload: AuthorizationValidate,
+                                     current_user: dict = Depends(get_current_user)) -> dict:
+    auth = await validate_authorization(get_database, payload.reference.strip())
+    if auth:
+        return {"valid": True, "authorization": auth}
+    return {"valid": False, "authorization": None}
 
 
 # ======================== Scopes ========================
@@ -639,7 +851,7 @@ SERVICES_TO_CHECK = [
     ("network-scanner", "http://network-scanner:8001/health"),
     ("vuln-scanner", "http://vuln-scanner:8002/health"),
     ("bruteforce-scanner", "http://bruteforce-scanner:8003/health"),
-    ("wifi-scanner", "http://wifi-scanner:8004/health"),
+    ("wifi-scanner", "http://host.docker.internal:8004/health"),
     ("msf-service", "http://msf-service:8005/health"),
     ("sqlmap-service", "http://sqlmap-service:8006/health"),
 ]

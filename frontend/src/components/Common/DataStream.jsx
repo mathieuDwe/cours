@@ -7,7 +7,7 @@ export default function DataStream({ count = 12 }) {
     delay: Math.random() * 8,
     duration: 3 + Math.random() * 4,
     height: 20 + Math.random() * 60,
-    color: i % 2 === 0 ? '#ff0040' : '#0040ff',
+    color: i % 2 === 0 ? '#001a4d' : '#0040ff',
   }));
 
   return (

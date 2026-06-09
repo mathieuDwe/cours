@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Lab Cible — CYBEROS</title>
+<style>
+body { background: #0a0a0a; color: #00ff41; font-family: monospace; padding: 2rem; }
+h1 { border-bottom: 1px solid #00ff41; padding-bottom: 0.5rem; }
+ul { list-style: none; padding: 0; }
+li { margin: 0.5rem 0; }
+a { color: #00b4d8; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.panel { border: 1px solid #333; padding: 1rem; margin: 1rem 0; }
+.creds { color: #888; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<h1>LAB::CIBLE</h1>
+<div class="panel">
+  <p>Syst&egrave;me: Linux lab-target 6.x | Services: 30+ ports ouverts</p>
+  <p>Ce conteneur expose des services vuln&eacute;rables pour les tests.</p>
+</div>
+
+<h2>Services disponibles</h2>
+<ul>
+  <li><strong>SSH</strong> (22) — root/root, admin/admin, user/123456</li>
+  <li><strong>FTP</strong> (21) — anonymous + admin/admin, user/123456</li>
+  <li><strong>Telnet</strong> (23) — root/root</li>
+  <li><strong>HTTP</strong> (80) — <a href="/admin/">Zone admin Basic Auth</a></li>
+  <li><strong>Samba</strong> (445) — partages [shared] et [admin]</li>
+</ul>
+
+<h2>Ports ouverts suppl&eacute;mentaires</h2>
+<p class="creds">25, 53, 110, 139, 143, 443, 993, 995, 1433, 1521, 2049,<br>
+3306, 3389, 5432, 5900, 6379, 8080, 8443, 9090, 27017</p>
+
+<h2>Cibles pour les microservices</h2>
+<ul>
+  <li><strong>Scan r&eacute;seau</strong>: <code>lab-target</code> (port 22,21,23,80,443,445...)</li>
+  <li><strong>Brute force SSH</strong>: <code>lab-target:22</code> — mots de passe faibles</li>
+  <li><strong>Brute force FTP</strong>: <code>lab-target:21</code> — anonymous + local</li>
+  <li><strong>Brute force HTTP</strong>: <code>http://lab-target/admin/</code> — Basic Auth</li>
+  <li><strong>SQLi</strong>: <code>sqli-lab-web</code> (acme_store)</li>
+  <li><strong>Metasploit</strong>: <code>lab-target</code> — Samba + SSH</li>
+</ul>
+
+<p class="creds" style="margin-top:2rem">CYBEROS Lab Target v1.0 — Extensible par nouveaux conteneurs</p>
+</body>
+</html>

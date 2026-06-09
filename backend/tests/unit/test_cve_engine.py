@@ -80,6 +80,19 @@ class TestEmbeddedCveDb:
         assert "CVE-2021-41773" in cve_ids
 
 
+def _mock_nvd_unreachable(mocker):
+    """Patche get_database + httpx pour éviter tout appel réseau réel."""
+    mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+    # On fait en sorte que httpx.AsyncClient lève une exception (pas de réseau)
+    async def _raise(*args, **kwargs):
+        raise ConnectionError("No network (mock)")
+    fake_client = mocker.AsyncMock()
+    fake_client.get = _raise
+    fake_client.__aenter__ = mocker.AsyncMock(return_value=fake_client)
+    fake_client.__aexit__ = mocker.AsyncMock()
+    mocker.patch("app.scanners.cve_engine.httpx.AsyncClient", return_value=fake_client)
+
+
 class TestLookupCveNvd:
     """Tests pour lookup_cve_nvd (sans vrai réseau)."""
 
@@ -87,7 +100,7 @@ class TestLookupCveNvd:
     @pytest.mark.asyncio
     async def test_lookup_known_product_embedded(self, mocker):
         """Un produit connu dans la base embarquée doit retourner des CVE."""
-        mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+        _mock_nvd_unreachable(mocker)
         result = await lookup_cve_nvd("OpenSSH", "8.9p1")
         assert len(result) > 0
         assert any(c["id"] == "CVE-2024-6387" for c in result)
@@ -96,7 +109,7 @@ class TestLookupCveNvd:
     @pytest.mark.asyncio
     async def test_lookup_unknown_product(self, mocker):
         """Un produit inconnu doit retourner une liste vide."""
-        mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+        _mock_nvd_unreachable(mocker)
         result = await lookup_cve_nvd("UnknownProduct", "1.0")
         assert result == []
 
@@ -104,7 +117,7 @@ class TestLookupCveNvd:
     @pytest.mark.asyncio
     async def test_lookup_case_insensitive(self, mocker):
         """La recherche doit être insensible à la casse."""
-        mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+        _mock_nvd_unreachable(mocker)
         result_lower = await lookup_cve_nvd("openssh", "8.9p1")
         result_upper = await lookup_cve_nvd("OPENSSH", "8.9p1")
         assert len(result_lower) > 0
@@ -133,7 +146,7 @@ class TestFindCvesForServices:
     @pytest.mark.asyncio
     async def test_find_cves_open_service(self, mocker):
         """Un service ouvert avec un produit connu doit retourner des CVE."""
-        mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+        _mock_nvd_unreachable(mocker)
         services = [{"product": "OpenSSH", "version": "8.9p1", "port": 22, "state": "open"}]
         results = await find_cves_for_services(services)
         assert len(results) == 1
@@ -145,7 +158,7 @@ class TestFindCvesForServices:
     @pytest.mark.asyncio
     async def test_find_cves_closed_service(self, mocker):
         """Un service fermé doit retourner une liste vide de CVE (require_open=True)."""
-        mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+        _mock_nvd_unreachable(mocker)
         services = [{"product": "OpenSSH", "version": "8.9p1", "port": 22, "state": "filtered"}]
         results = await find_cves_for_services(services)
         assert len(results) == 1
@@ -155,7 +168,7 @@ class TestFindCvesForServices:
     @pytest.mark.asyncio
     async def test_find_cves_require_open_false(self, mocker):
         """Avec require_open=False, un service fermé doit aussi être scruté."""
-        mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+        _mock_nvd_unreachable(mocker)
         services = [{"product": "OpenSSH", "version": "8.9p1", "port": 22, "state": "filtered"}]
         results = await find_cves_for_services(services, require_open=False)
         assert len(results) == 1
@@ -165,7 +178,7 @@ class TestFindCvesForServices:
     @pytest.mark.asyncio
     async def test_find_cves_empty_services(self, mocker):
         """Une liste vide de services doit retourner une liste vide."""
-        mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+        _mock_nvd_unreachable(mocker)
         results = await find_cves_for_services([])
         assert results == []
 
@@ -173,7 +186,7 @@ class TestFindCvesForServices:
     @pytest.mark.asyncio
     async def test_find_cves_no_product(self, mocker):
         """Un service sans produit ne doit pas être analysé."""
-        mocker.patch("app.scanners.cve_engine.get_database", side_effect=RuntimeError("No DB"))
+        _mock_nvd_unreachable(mocker)
         services = [{"product": "", "version": "", "port": 22, "state": "open"}]
         results = await find_cves_for_services(services)
         assert results == []

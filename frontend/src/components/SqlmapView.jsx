@@ -5,12 +5,13 @@ import {
   Layers, Target, ShieldAlert, Server,
 } from 'lucide-react';
 import { apiUrl } from '../shared.js';
+import LabFillButton from './LabFillButton.jsx';
 
 export default function SqlmapView() {
-  const [sqlUrl, setSqlUrl] = useState('http://192.168.1.50/index.php?id=1');
+  const [sqlUrl, setSqlUrl] = useState('http://sqli-lab-web/lab/union.php?id=1');
   const [sqlTechnique, setSqlTechnique] = useState('');
-  const [sqlRisk, setSqlRisk] = useState(1);
-  const [sqlLevel, setSqlLevel] = useState(1);
+  const [sqlRisk, setSqlRisk] = useState(3);
+  const [sqlLevel, setSqlLevel] = useState(3);
   const [sqlData, setSqlData] = useState('');
   const [sqlCookie, setSqlCookie] = useState('');
   const [isRunning, setIsRunning] = useState(false);
@@ -44,9 +45,16 @@ export default function SqlmapView() {
     addLog(`Lancement du scan SQL Injection sur ${sqlUrl}`);
     addLog(`Technique: ${sqlTechnique || 'toutes'} | Risk: ${sqlRisk}/3 | Level: ${sqlLevel}/5`);
     try {
-      const res = await fetch(`${apiUrl}/api/sqlmap/scan`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: sqlUrl, technique: sqlTechnique || null, risk: sqlRisk, level: sqlLevel, data: sqlData || null, cookie: sqlCookie || null }),
+      const params = new URLSearchParams();
+      params.set('url', sqlUrl);
+      if (sqlTechnique) params.set('technique', sqlTechnique);
+      params.set('risk', String(sqlRisk));
+      params.set('level', String(sqlLevel));
+      if (sqlData) params.set('data', sqlData);
+      if (sqlCookie) params.set('cookie', sqlCookie);
+
+      const res = await fetch(`${apiUrl}/api/sqlmap/scan?${params.toString()}`, {
+        method: 'POST',
       });
       if (res.ok) {
         const data = await res.json();
@@ -62,8 +70,9 @@ export default function SqlmapView() {
         addLog(`Scan terminé en ${data.duration_seconds}s — ${data.total_requests} requêtes`);
         setResults({ ...data, type: 'sqlmap' }); setIsRunning(false); setProgress(100);
       } else {
-        const err = await res.json();
-        addLog(`[ERREUR] ${err.detail || 'Échec du scan'}`); setIsRunning(false);
+        const err = await res.json().catch(() => ({}));
+        const detail = typeof err.detail === 'string' ? err.detail : Array.isArray(err.detail) ? err.detail.map(e => e.msg).join('; ') : `Erreur HTTP ${res.status}`;
+        addLog(`[ERREUR] ${detail}`); setIsRunning(false);
       }
     } catch (e) {
       addLog(`[ERREUR] ${e.message}`);
@@ -104,8 +113,9 @@ export default function SqlmapView() {
         setSqlQueryResult(data);
         addLog(`[OK] Requête exécutée — ${data.rows_count || data.rows_affected || 0} résultat(s)`);
       } else {
-        const err = await res.json();
-        addLog(`[ERREUR] ${err.detail || 'Échec de la requête'}`);
+        const err = await res.json().catch(() => ({}));
+        const detail = typeof err.detail === 'string' ? err.detail : Array.isArray(err.detail) ? err.detail.map(e => e.msg).join('; ') : `Erreur HTTP ${res.status}`;
+        addLog(`[ERREUR] ${detail}`);
       }
     } catch (e) {
       addLog(`[ERREUR] Exécution de requête impossible: ${e.message}`);
@@ -132,8 +142,9 @@ export default function SqlmapView() {
           addLog(`[OK] Export ${exportFormat} généré (${text.length} octets)`);
         }
       } else {
-        const err = await res.json();
-        addLog(`[ERREUR] ${err.detail || "Échec de l'export"}`);
+        const err = await res.json().catch(() => ({}));
+        const detail = typeof err.detail === 'string' ? err.detail : Array.isArray(err.detail) ? err.detail.map(e => e.msg).join('; ') : `Erreur HTTP ${res.status}`;
+        addLog(`[ERREUR] ${detail}`);
       }
     } catch (e) {
       addLog(`[ERREUR] Export impossible: ${e.message}`);
@@ -158,8 +169,9 @@ export default function SqlmapView() {
         setModifyResult(data);
         addLog(`[OK] ${modifyAction}: ${data.rows_affected} ligne(s) affectée(s)`);
       } else {
-        const err = await res.json();
-        addLog(`[ERREUR] ${err.detail || 'Échec de la modification'}`);
+        const err = await res.json().catch(() => ({}));
+        const detail = typeof err.detail === 'string' ? err.detail : Array.isArray(err.detail) ? err.detail.map(e => e.msg).join('; ') : `Erreur HTTP ${res.status}`;
+        addLog(`[ERREUR] ${detail}`);
       }
     } catch (e) {
       addLog(`[ERREUR] Modification impossible: ${e.message}`);
@@ -228,19 +240,11 @@ export default function SqlmapView() {
               <p className="text-sm text-[#c0c0c0]/80 mt-0.5">Détection de vulnérabilités SQLi</p>
             </div>
             <div className="p-6">
-              <div className="info-box mb-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3>Lab SQLi disponible</h3>
-                    <p className="text-xs text-[#606060] mt-0.5 font-mono">http://sqli-lab-web:80/search.php?q=test</p>
-                  </div>
-                  <button type="button" onClick={() => setSqlUrl('http://sqli-lab-web:80/search.php?q=test')}
-                    className="cyber-btn cyber-btn-blue text-xs !py-1.5 !px-3">Utiliser le lab</button>
-                </div>
-              </div>
-
               <div className="form-group">
-                <label className="uppercase tracking-wider">URL cible</label>
+                <label className="uppercase tracking-wider flex items-center gap-2">
+                  URL cible
+                  <LabFillButton feature="sqli" onFill={(v) => setSqlUrl(v)} />
+                </label>
                 <input type="text" value={sqlUrl} onChange={(e) => setSqlUrl(e.target.value)} placeholder="http://example.com/page.php?id=1" />
               </div>
 

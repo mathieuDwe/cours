@@ -5,10 +5,14 @@ const AuthContext = createContext(null);
 
 const TOKEN_KEY = 'osint_auth_token';
 const USER_KEY = 'osint_auth_user';
+const AUTH_KEY = 'osint_authorization';
+const AUTH_SIG_KEY = 'osint_auth_signature';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
+  const [authorization, setAuthorization] = useState(null);
+  const [signatureImage, setSignatureImage] = useState(null);
   const [loading, setLoading] = useState(true);
   const [locked, setLocked] = useState(false);
 
@@ -16,6 +20,14 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const savedToken = localStorage.getItem(TOKEN_KEY);
     const savedUser = localStorage.getItem(USER_KEY);
+    const savedAuth = localStorage.getItem(AUTH_KEY);
+    const savedSig = localStorage.getItem(AUTH_SIG_KEY);
+    if (savedSig) {
+      try { setSignatureImage(savedSig); } catch (e) { /* ignore */ }
+    }
+    if (savedAuth) {
+      try { setAuthorization(JSON.parse(savedAuth)); } catch (e) { /* ignore */ }
+    }
     if (savedToken && savedUser) {
       // Verify token is still valid
       fetch(`${apiUrl}/api/auth/verify`, {
@@ -38,6 +50,24 @@ export function AuthProvider({ children }) {
         .finally(() => setLoading(false));
     } else {
       setLoading(false);
+    }
+  }, []);
+
+  const setAuthorizationAndPersist = useCallback((auth) => {
+    setAuthorization(auth);
+    if (auth) {
+      localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+    } else {
+      localStorage.removeItem(AUTH_KEY);
+    }
+  }, []);
+
+  const setSignatureImageAndPersist = useCallback((dataURL) => {
+    setSignatureImage(dataURL);
+    if (dataURL) {
+      localStorage.setItem(AUTH_SIG_KEY, dataURL);
+    } else {
+      localStorage.removeItem(AUTH_SIG_KEY);
     }
   }, []);
 
@@ -80,8 +110,12 @@ export function AuthProvider({ children }) {
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(AUTH_KEY);
+    localStorage.removeItem(AUTH_SIG_KEY);
     setToken(null);
     setUser(null);
+    setAuthorization(null);
+    setSignatureImage(null);
     setLocked(false);
   }, []);
 
@@ -96,8 +130,11 @@ export function AuthProvider({ children }) {
 
   const value = {
     user, token, loading, locked,
+    authorization, setAuthorization: setAuthorizationAndPersist,
+    signatureImage, setSignatureImage: setSignatureImageAndPersist,
     login, register, logout, lock, unlock,
     isAuthenticated: !!token,
+    hasAuthorization: !!authorization,
   };
 
   return (

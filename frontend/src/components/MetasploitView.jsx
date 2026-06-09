@@ -5,6 +5,7 @@ import {
   Database, Lock, Zap, Layers, Wifi,
 } from 'lucide-react';
 import { apiUrl } from '../shared.js';
+import LabFillButton from './LabFillButton.jsx';
 
 export default function MetasploitView() {
   const [msfTarget, setMsfTarget] = useState('192.168.1.50');
@@ -220,7 +221,10 @@ export default function MetasploitView() {
             </div>
             <div className="p-6">
               <div className="form-group">
-                <label className="uppercase tracking-wider">Cible (IP/Hostname)</label>
+                <label className="uppercase tracking-wider flex items-center gap-2">
+                  Cible (IP/Hostname)
+                  <LabFillButton feature="metasploit" onFill={(v) => setMsfTarget(v)} />
+                </label>
                 <input type="text" value={msfTarget} onChange={(e) => setMsfTarget(e.target.value)} placeholder="192.168.1.50" />
               </div>
               <div className="grid grid-cols-2 gap-3">

@@ -5,19 +5,20 @@ import {
   Bot, Skull, Zap, Radio, Activity, Bug,
 } from 'lucide-react';
 import { apiUrl, parsePortsInput, parseTargets } from '../shared.js';
+import LabFillButton from './LabFillButton.jsx';
 
 export default function CampaignsView() {
   const [scopes, setScopes] = useState([]);
   const [selectedScopeId, setSelectedScopeId] = useState('');
-  const [target, setTarget] = useState('192.168.1.50');
+  const [target, setTarget] = useState('lab-target');
   const [portsInput, setPortsInput] = useState('22, 80, 443, 8080');
-  const [bfService, setBfService] = useState('SSH');
   const [bfUsernames, setBfUsernames] = useState('admin, root, user');
   const [bfPasswords, setBfPasswords] = useState('password123, admin, root, 123456');
-  const [sqlUrl, setSqlUrl] = useState('http://192.168.1.50/index.php?id=1');
+  const [campaignResults, setCampaignResults] = useState(null);
+  const [sqlUrl, setSqlUrl] = useState('http://sqli-lab-web/lab/union.php?id=1');
   const [sqlTechnique, setSqlTechnique] = useState('');
-  const [sqlRisk, setSqlRisk] = useState(1);
-  const [sqlLevel, setSqlLevel] = useState(1);
+  const [sqlRisk, setSqlRisk] = useState(3);
+  const [sqlLevel, setSqlLevel] = useState(3);
   const [sqlData, setSqlData] = useState('');
   const [sqlCookie, setSqlCookie] = useState('');
   const [isRunning, setIsRunning] = useState(false);
@@ -61,245 +62,271 @@ export default function CampaignsView() {
     setLogs((prev) => [...prev, { text: msg, ts }]);
   };
 
-  const runSqlmapScan = async () => {
-    addLog(`[SQLMAP] Analyse SQL Injection sur ${sqlUrl}...`);
-    addLog('[SQLMAP] Test de connexion et identification du WAF/IDS...');
-    setProgress(10);
-
-    try {
-      const body = {
-        url: sqlUrl,
-        technique: sqlTechnique || null,
-        risk: sqlRisk,
-        level: sqlLevel,
-        data: sqlData || null,
-        cookie: sqlCookie || null,
-      };
-
-      const res = await fetch(`${apiUrl}/api/sqlmap/scan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Erreur API sqlmap: ${res.status}`);
-      }
-
-      const data = await res.json();
-      setProgress(80);
-
-      for (const logEntry of data.progress_logs || []) {
-        addLog(`[SQLMAP] ${logEntry.message || JSON.stringify(logEntry)}`);
-      }
-
-      if (data.is_vulnerable) {
-        addLog(`[VULNÉRABILITÉ] ${data.vulnerabilities.length} injection(s) SQL détectée(s) !`);
-        for (const vuln of data.vulnerabilities) {
-          addLog(`  → ${(vuln.technique || '').replace(/_/g, ' ')} sur ${vuln.parameter} (confiance: ${Math.round((vuln.confidence || 0) * 100)}%)`);
-        }
-      } else {
-        addLog('[INFO] Aucune injection SQL détectée.');
-      }
-
-      if (data.db_info) {
-        addLog(`[INFO] Base de données: ${data.db_info.db_type || '?'} ${data.db_info.db_version || ''}`);
-      }
-
-      addLog(`[FIN] Scan SQL terminé en ${(data.duration_seconds || 0).toFixed(1)}s (${data.total_requests || 0} requêtes)`);
-      setIsRunning(false);
-      setProgress(100);
-      setResults({ ...data, type: 'sqlmap' });
-    } catch (e) {
-      addLog(`[ERREUR] Scan SQL: ${e.message}`);
-      setIsRunning(false);
-      setProgress(0);
-      setResults({ type: 'sqlmap', url: sqlUrl, error: e.message, is_vulnerable: false, vulnerabilities: [] });
-    }
-  };
-
-  const runStandardScan = async () => {
-    const modeLabel = 'Scan de ports';
+  // ───── PHASE 1 : Scan réseau (API réelle) ─────
+  const phaseScanNetwork = async (scanProgress) => {
     const parsedEntries = parsePortsInput(portsInput, target);
     const allTargets = parsedEntries.length > 0 ? parsedEntries.map(e => e.target) : parseTargets(target);
+    const portStr = parsedEntries.length > 0
+      ? [...new Set(parsedEntries.flatMap(e => e.ports))].join(',')
+      : portsInput.split(',').map(p => p.trim()).filter(Boolean).join(',');
 
-    addLog(`Démarrage de la campagne d'audit - Cibles: ${allTargets.join(', ')}`);
-    addLog(`Type: ${modeLabel}`);
-    const mitreTechniques = [
-      { id: 'T1046', name: 'Network Service Scanning', tactic: 'Reconnaissance' },
-      { id: 'T1595', name: 'Active Scanning', tactic: 'Reconnaissance' },
-    ];
+    addLog(`[SCAN] Cible: ${allTargets.join(', ')} — Ports: ${portStr || 'défaut'}`);
+    addLog('[SCAN] Connexion au scanner réseau...');
 
-    try {
-      await fetch(`${apiUrl}/api/campaigns`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: `Campagne: ${modeLabel} sur ${allTargets.join(',')}`,
-          targets: allTargets,
-          scope_id: selectedScopeId || 'default-scope',
-          ports: parsedEntries.length > 0 ? parsedEntries.flatMap(e => e.ports) : portsInput.split(',').map(p => parseInt(p.trim())).filter(p => !isNaN(p)),
-          dry_run: false,
-          mitre_techniques: mitreTechniques,
-        }),
-      });
-    } catch (e) { /* ignore */ }
+    const scanRes = await fetch(`${apiUrl}/api/scan/network`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: allTargets[0], ports: portStr || '22,80,443', timeout: 120 }),
+    });
+    if (!scanRes.ok) throw new Error(`API scan: ${scanRes.status}`);
+    const scanData = await scanRes.json();
+    setProgress(scanProgress + 10);
+    addLog(`[OK] Scan terminé en ${(scanData.duration_seconds || 0).toFixed(1)}s`);
+    addLog(`[OK] ${scanData.total_hosts} hôte(s), ${scanData.total_open_ports} port(s) ouvert(s)`);
 
-    await new Promise((r) => setTimeout(r, 800));
-    setProgress(15);
-    addLog('[OK] Périmètre validé.');
-
-    try {
-      addLog(`Phase 1: Scan réseau via nmap sur ${allTargets.join(', ')}...`);
-      const portStr = parsedEntries.length > 0
-        ? [...new Set(parsedEntries.flatMap(e => e.ports))].join(',')
-        : portsInput.split(',').map(p => p.trim()).filter(Boolean).join(',');
-
-      const scanRes = await fetch(`${apiUrl}/api/scan/network`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: allTargets[0], ports: portStr || '22,80,443', timeout: 120 }),
-      });
-
-      if (!scanRes.ok) throw new Error('Erreur API scan');
-      const scanData = await scanRes.json();
-      setProgress(50);
-      addLog(`[OK] Scan terminé en ${scanData.duration_seconds.toFixed(1)}s`);
-      addLog(`Hôtes trouvés: ${scanData.total_hosts} | Ports ouverts: ${scanData.total_open_ports}`);
-
-      const allDetails = [];
-      for (const host of scanData.hosts || []) {
-        addLog(`\n── Hôte: ${host.ip} (${host.hostname || 'inconnu'}) — ${host.status}`);
-        for (const port of host.ports || []) {
-          const isOpen = port.state === 'open';
-          const serviceName = port.service || 'Service';
-          const version = port.version ? ` ${port.product} ${port.version}`.trim() : '';
-          addLog(`  Port ${port.port}/${port.protocol} (${serviceName}) : ${isOpen ? 'OUVERT' : 'FERMÉ'}${version}`);
-          let severity = 'Faible';
-          if (port.port === 3306 || port.port === 5432 || port.port === 27017 || port.port === 3389) severity = 'Élevée';
-          else if (port.port === 22 || port.port === 21) severity = 'Moyenne';
-          allDetails.push({
-            target: host.ip, port: port.port, protocol: port.protocol.toUpperCase(),
-            service: serviceName.toUpperCase(), banner: version || '—',
-            cves: [], severity, mitre: 'T1046',
-            hostname: host.hostname, os: host.os?.name || '',
-          });
-        }
-      }
-
-      setProgress(85);
-      addLog('Recherche de vulnérabilités (CVE) et mapping MITRE ATT&CK...');
-      try {
-        const enrichRes = await fetch(`${apiUrl}/api/vulns/scan-enrich`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ hosts: scanData.hosts || [] }),
+    const allDetails = [];
+    for (const host of scanData.hosts || []) {
+      addLog(`  → ${host.ip} (${host.hostname || '?'}) — ${host.status}`);
+      for (const port of host.ports || []) {
+        const svc = port.service || '?';
+        const banner = port.version ? `${port.product || ''} ${port.version}`.trim() : '';
+        allDetails.push({
+          target: host.ip, port: port.port, protocol: (port.protocol || 'tcp').toUpperCase(),
+          service: svc.toUpperCase(), banner: banner || '—',
+          hostname: host.hostname, os: host.os?.name || '',
         });
-        if (enrichRes.ok) {
-          const enrichData = await enrichRes.json();
-          for (const eHost of enrichData.hosts || []) {
-            for (const ePort of eHost.ports || []) {
-              const detail = allDetails.find(d => d.target === eHost.ip && d.port === ePort.port);
-              if (detail && ePort.cves?.length) {
-                detail.cves = ePort.cves.map(c => c.id);
-                detail.severity = ePort.max_severity || detail.severity;
-                for (const cve of ePort.cves) {
-                  addLog(`  [CVE] ${cve.id} (${cve.severity}) — ${cve.description.substring(0, 80)}`);
-                }
+        addLog(`    Port ${port.port}/${port.protocol}: ${svc} ${banner ? `— ${banner}` : ''}`);
+      }
+    }
+
+    // Enrichissement CVE
+    setProgress(scanProgress + 20);
+    addLog('[VULN] Enrichissement CVE/MITRE...');
+    try {
+      const enrichRes = await fetch(`${apiUrl}/api/vulns/scan-enrich`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hosts: scanData.hosts || [] }),
+      });
+      if (enrichRes.ok) {
+        const enrichData = await enrichRes.json();
+        for (const eHost of enrichData.hosts || []) {
+          for (const ePort of eHost.ports || []) {
+            const detail = allDetails.find(d => d.target === eHost.ip && d.port === ePort.port);
+            if (detail && ePort.cves?.length) {
+              detail.cves = ePort.cves.map(c => c.id);
+              detail.severity = ePort.max_severity || detail.severity;
+              for (const cve of ePort.cves) {
+                addLog(`    [CVE] ${cve.id} (${cve.severity}) — ${(cve.description || '').substring(0, 80)}`);
               }
             }
           }
-          const vulnCount = enrichData.total_vulnerabilities || 0;
-          if (vulnCount > 0) addLog(`[DÉTECTION] ${vulnCount} vulnérabilité(s) identifiée(s).`);
-          else addLog('[INFO] Aucune CVE connue pour les services détectés.');
-          setResults(prev => ({ ...prev, type: 'scan', details: allDetails, scan_raw: { ...scanData, enriched: true } }));
         }
-      } catch (e) {
-        addLog(`[INFO] Enrichissement CVE/MITRE non disponible: ${e.message}`);
+        addLog(`[VULN] ${enrichData.total_vulnerabilities || 0} vulnérabilité(s) identifiée(s).`);
       }
-
-      setProgress(100);
-      addLog(`\n[FIN] Scan réseau terminé — ${scanData.total_hosts} hôte(s), ${scanData.total_open_ports} port(s) ouvert(s).`);
-      setIsRunning(false);
-      setResults({ type: 'scan', target: allTargets.join(', '), details: allDetails, scan_raw: scanData });
     } catch (e) {
-      addLog(`[ERREUR] Scan réseau réel: ${e.message}`);
-      setIsRunning(false);
-      setResults({ type: 'scan', target: allTargets.join(', '), error: e.message, details: [] });
+      addLog(`[VULN] Enrichissement non disponible: ${e.message}`);
     }
+    setProgress(scanProgress + 25);
+    return { allDetails, scanData };
   };
 
-  const runBruteforce = async () => {
+  // ───── PHASE 2 : Brute-force ALL (API réelle) ─────
+  const phaseBruteforceAll = async (bfProgress) => {
     const allTargets = parseTargets(target);
     const users = bfUsernames.split(',').map(u => u.trim()).filter(Boolean);
     const passes = bfPasswords.split(',').map(p => p.trim()).filter(Boolean);
-    addLog(`Phase Bruteforce: ${bfService} sur ${allTargets.join(', ')}`);
-    addLog(`Seuils: ${users.length * passes.length} tentatives.`);
+    addLog(`[BRUTE] Test de ${users.length} utilisateurs × ${passes.length} mots de passe sur ${allTargets[0]}`);
+    addLog('[BRUTE] Services: SSH:22 + FTP:21 + HTTP:80 + HTTPS:443');
+
+    const bfRes = await fetch(`${apiUrl}/api/bruteforce/start`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        host: allTargets[0], service: 'ALL',
+        usernames: users, passwords: passes,
+        delay_ms: 200, max_attempts: users.length * passes.length,
+      }),
+    });
+    if (!bfRes.ok) {
+      const err = await bfRes.json().catch(() => ({}));
+      throw new Error(typeof err.detail === 'string' ? err.detail : `API bruteforce: ${bfRes.status}`);
+    }
+    const bfData = await bfRes.json();
+    setProgress(bfProgress + 10);
+
+    for (const svc of bfData.services || []) {
+      const ok = svc.success ? '✅' : '❌';
+      const creds = svc.credentials ? ` (${svc.credentials.user}:${svc.credentials.pass})` : '';
+      addLog(`  ${ok} ${svc.service}:${svc.port} — ${svc.attempts} tentatives${creds}`);
+    }
+    if (bfData.success) {
+      addLog(`[ALERTE] Accès valide trouvé !`);
+    } else {
+      addLog('[INFO] Aucun accès valide trouvé sur les 4 services.');
+    }
+    addLog(`[OK] Brute-force terminé en ${(bfData.duration_seconds || 0).toFixed(1)}s`);
+    setProgress(bfProgress + 15);
+    return bfData;
+  };
+
+  // ───── PHASE 3 : SQL Injection (API réelle) ─────
+  const phaseSqlmap = async (sqlProgress) => {
+    addLog(`[SQLMAP] Scan de ${sqlUrl}...`);
+
+    // L'API sqlmap-service attend les paramètres en query string, pas dans le body
+    const params = new URLSearchParams();
+    params.set('url', sqlUrl);
+    if (sqlTechnique) params.set('technique', sqlTechnique);
+    params.set('risk', String(sqlRisk));
+    params.set('level', String(sqlLevel));
+    if (sqlData) params.set('data', sqlData);
+    if (sqlCookie) params.set('cookie', sqlCookie);
+
+    const res = await fetch(`${apiUrl}/api/sqlmap/scan?${params.toString()}`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(typeof err.detail === 'string' ? err.detail : `API sqlmap: ${res.status}`);
+    }
+    const data = await res.json();
+    setProgress(sqlProgress + 10);
+
+    for (const logEntry of data.progress_logs || []) {
+      addLog(`[SQLMAP] ${logEntry.message || JSON.stringify(logEntry)}`);
+    }
+
+    if (data.is_vulnerable) {
+      addLog(`[VULN] ${data.vulnerabilities.length} injection(s) SQL !`);
+      for (const vuln of data.vulnerabilities) {
+        addLog(`  → ${(vuln.technique || '').replace(/_/g, ' ')} sur ${vuln.parameter} (confiance: ${Math.round((vuln.confidence || 0) * 100)}%)`);
+      }
+    } else {
+      addLog('[INFO] Aucune injection SQL détectée.');
+    }
+    if (data.db_info) {
+      addLog(`[DB] ${data.db_info.db_type || '?'} ${data.db_info.db_version || ''}`);
+    }
+    addLog(`[OK] SQL terminé en ${(data.duration_seconds || 0).toFixed(1)}s`);
+    setProgress(sqlProgress + 15);
+    return data;
+  };
+
+  // ───── PHASE 4 : Vuln scan (API réelle) ─────
+  const phaseVulnScan = async (details, vulnProgress) => {
+    addLog('[VULN] Scan des vulnérabilités des services détectés...');
+    const services = (details || []).map(d => ({
+      product: d.service, version: d.banner !== '—' ? d.banner : '',
+      port: d.port, state: 'open',
+    }));
+    if (services.length === 0) {
+      addLog('[INFO] Aucun service à analyser.');
+      return null;
+    }
+
+    const res = await fetch(`${apiUrl}/api/vulns/lookup`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ services }),
+    });
+    if (!res.ok) throw new Error(`API vulns: ${res.status}`);
+    const data = await res.json();
+    setProgress(vulnProgress + 10);
+
+    for (const r of data.results || []) {
+      if (r.cves?.length) {
+        addLog(`  [CVE] Port ${r.port} (${r.product}) — ${r.cves.length} CVE(s)`);
+        for (const cve of r.cves.slice(0, 3)) {
+          addLog(`    ${cve.id} (${cve.severity}) — ${(cve.description || '').substring(0, 60)}`);
+        }
+      }
+    }
+    addLog(`[OK] Vuln scan terminé — ${data.total || 0} services analysés`);
+    setProgress(vulnProgress + 15);
+    return data;
+  };
+
+  // ───── PHASE 5 : Metasploit (API réelle) ─────
+  const phaseMetasploit = async (msfProgress) => {
+    addLog('[MSF] Scan de vulnérabilités avec Metasploit Framework...');
+    addLog('[MSF] Module: scanner/portscan/tcp — Cible: ' + target);
 
     try {
-      const bfRes = await fetch(`${apiUrl}/api/bruteforce/start`, {
+      const res = await fetch(`${apiUrl}/api/msf/scan`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          host: allTargets[0], service: bfService,
-          port: bfService === 'SSH' ? 22 : bfService === 'FTP' ? 21 : 80,
-          usernames: users, passwords: passes,
-          delay_ms: 300, max_attempts: users.length * passes.length,
+          target,
+          module_type: 'scanner',
+          module: 'scanner/portscan/tcp',
+          timeout: 30,
         }),
       });
-      if (bfRes.ok) {
-        const bfData = await bfRes.json();
-        for (const logLine of bfData.logs || []) addLog(logLine);
-        if (bfData.success) addLog(`[ALERTE SÉCURITÉ] Accès validé: ${bfData.credentials.user} / ${bfData.credentials.pass}`);
-        addLog(`[FIN] Bruteforce terminé — ${bfData.attempts} tentatives en ${bfData.duration_seconds.toFixed(1)}s.`);
-        setIsRunning(false);
-        setResults({ type: 'bruteforce', target: allTargets.join(', '), service: bfService, success: bfData.success, credentials: bfData.credentials, attemptsCount: bfData.attempts, mitreMapping: [{ tactic: 'Credential Access', technique: 'T1110.001 - Password Guessing' }] });
-      } else throw new Error('API bruteforce error');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(typeof err.detail === 'string' ? err.detail : `API msf: ${res.status}`);
+      }
+      const data = await res.json();
+      setProgress(msfProgress + 10);
+      addLog(`[MSF] Scan terminé — ${data.open_ports?.length || 0} port(s) ouvert(s) détecté(s)`);
+      for (const p of data.open_ports || []) {
+        addLog(`  Port ${p.port}/${p.protocol} — ${p.service || '?'}`);
+      }
+      addLog(`[OK] Metasploit terminé en ${(data.duration_seconds || 0).toFixed(1)}s`);
+      setProgress(msfProgress + 15);
+      return data;
     } catch (e) {
-      addLog(`[ERREUR] Bruteforce réel: ${e.message}`);
-      setIsRunning(false);
-      setResults({ type: 'bruteforce', target: allTargets.join(', '), service: bfService, error: e.message, success: false, credentials: null, attemptsCount: 0 });
+      addLog(`[MSF] Scan non disponible: ${e.message}. Passage à la suite...`);
+      setProgress(msfProgress + 10);
+      return null;
     }
   };
 
+  // ───── Orchestrateur : Campagne Complète ─────
   const runFullAudit = async () => {
-    addLog('═══════════════════════════════════════');
+    let scanDetails, scanResult, bfResult, sqlResult, vulnResult, msfResult;
+
+    addLog('═══════════════════════════════════════════════════');
     addLog('  CAMPAGNE COMPLÈTE — TOUS LES MODULES');
-    addLog('═══════════════════════════════════════');
-    addLog(`Cible: ${target}`);
-    addLog('');
+    addLog('═══════════════════════════════════════════════════');
 
-    addLog('── Phase 1/3 : Scan & Découverte ──');
-    await runStandardScan();
+    try {
+      // ── Phase 1/5 : Scan réseau ──
+      addLog(`\n─── Phase 1/5 : Scan & Découverte (cible: ${target}) ───`);
+      const r1 = await phaseScanNetwork(10);
+      scanDetails = r1.allDetails;
+      scanResult = r1.scanData;
+      setCampaignResults(prev => ({ ...prev, scan: scanResult, details: scanDetails }));
 
-    addLog('');
-    addLog('── Phase 2/3 : Audit d\'Accès ──');
-    const bfTargets = parseTargets(target);
-    const users = bfUsernames.split(',').map(u => u.trim()).filter(Boolean);
-    const passes = bfPasswords.split(',').map(p => p.trim()).filter(Boolean);
-    addLog(`Brute-force ${bfService} sur ${bfTargets.join(', ')}`);
-    addLog(`Seuils: ${users.length * passes.length} tentatives.`);
-    await new Promise((r) => setTimeout(r, 500));
-    let found = false, successCreds = null;
-    for (let attempt = 0; attempt < users.length * passes.length && !found; attempt++) {
-      const uIdx = Math.floor(attempt / passes.length);
-      const pIdx = attempt % passes.length;
-      addLog(`Tentative [${users[uIdx]}:${passes[pIdx]}]`);
-      if ((users[uIdx] === 'admin' && passes[pIdx] === 'admin') || (uIdx === users.length - 1 && pIdx === passes.length - 1 && !found)) {
-        found = true; successCreds = { user: users[uIdx], pass: passes[pIdx] };
-      }
-      setProgress(Math.min(90, Math.floor((attempt / (users.length * passes.length)) * 60 + 20)));
-      await new Promise((r) => setTimeout(r, 120));
+      // ── Phase 2/5 : Brute-force ALL ──
+      addLog(`\n─── Phase 2/5 : Brute-force Multi-Services ───`);
+      bfResult = await phaseBruteforceAll(35);
+      setCampaignResults(prev => ({ ...prev, bruteforce: bfResult }));
+
+      // ── Phase 3/5 : SQL Injection ──
+      addLog(`\n─── Phase 3/5 : SQL Injection ───`);
+      sqlResult = await phaseSqlmap(55);
+      setCampaignResults(prev => ({ ...prev, sqlmap: sqlResult }));
+
+      // ── Phase 4/5 : Vuln scan ──
+      addLog(`\n─── Phase 4/5 : Scan de Vulnérabilités ───`);
+      vulnResult = await phaseVulnScan(scanDetails, 75);
+      setCampaignResults(prev => ({ ...prev, vulns: vulnResult }));
+
+      // ── Phase 5/5 : Metasploit ──
+      addLog(`\n─── Phase 5/5 : Metasploit Framework ───`);
+      msfResult = await phaseMetasploit(90);
+      setCampaignResults(prev => ({ ...prev, msf: msfResult }));
+
+      addLog('\n═══════════════════════════════════════════════════');
+      addLog('  ✅ CAMPAGNE COMPLÈTE TERMINÉE AVEC SUCCÈS');
+      addLog('═══════════════════════════════════════════════════');
+      const total = (scanResult?.duration_seconds || 0)
+        + (bfResult?.duration_seconds || 0)
+        + (sqlResult?.duration_seconds || 0);
+      addLog(`Durée totale: ~${total.toFixed(1)}s`);
+      setResults({ type: 'campagne', target, success: true });
+    } catch (e) {
+      const msg = e?.message ? e.message : typeof e === 'string' ? e : JSON.stringify(e);
+      addLog(`\n[ERREUR] Campagne interrompue: ${msg}`);
+      setResults({ type: 'campagne', target, error: msg, success: false });
     }
-    if (found) addLog(`[ALERTE] Accès: ${successCreds.user} / ${successCreds.pass}`);
-    else addLog('[INFO] Aucun accès trouvé.');
-    addLog('[OK] Phase 2 terminée.');
-
-    addLog('');
-    addLog('── Phase 3/3 : sqlmap ──');
-    addLog(`Scan SQLi sur ${sqlUrl}`);
-    await runSqlmapScan();
-    addLog('');
-    addLog('═══════════════════════════════════════');
-    addLog('  CAMPAGNE COMPLÈTE TERMINÉE');
-    addLog('═══════════════════════════════════════');
     setIsRunning(false);
     setProgress(100);
   };
@@ -318,13 +345,82 @@ export default function CampaignsView() {
     text += '╚══════════════════════════════════════════════════╝\n\n';
     text += `Généré le : ${now}\n`;
     text += `Cible      : ${results.target || results.url || '—'}\n`;
-    text += `Type       : ${results.type || 'campagne'}\n`;
+    text += `Statut     : ${results.success ? '✅ SUCCÈS' : '❌ ÉCHEC'}\n`;
+    text += results.error ? `Erreur     : ${results.error}\n` : '';
     text += '\n';
-    text += '═══════════════════════════════════════════\n';
-    text += '1. RÉSULTATS\n';
-    text += '═══════════════════════════════════════════\n';
-    text += JSON.stringify(results, null, 2);
-    text += '\n\n';
+
+    const cr = campaignResults || {};
+    if (cr.scan) {
+      text += '═══════════════════════════════════════════\n';
+      text += '1. SCAN RÉSEAU\n';
+      text += '═══════════════════════════════════════════\n';
+      text += `  Durée    : ${(cr.scan.duration_seconds || 0).toFixed(1)}s\n`;
+      text += `  Hôtes    : ${cr.scan.total_hosts || 0}\n`;
+      text += `  Ports    : ${cr.scan.total_open_ports || 0}\n`;
+      for (const host of cr.scan.hosts || []) {
+        text += `  ${host.ip} (${host.hostname || '?'}) — ${host.status}\n`;
+        for (const port of host.ports || []) {
+          text += `    ${port.port}/${port.protocol} ${port.service} ${port.state}\n`;
+        }
+      }
+      text += '\n';
+    }
+
+    if (cr.bruteforce) {
+      text += '═══════════════════════════════════════════\n';
+      text += '2. BRUTE-FORCE MULTI-SERVICES\n';
+      text += '═══════════════════════════════════════════\n';
+      const bf = cr.bruteforce;
+      text += `  Durée    : ${(bf.duration_seconds || 0).toFixed(1)}s\n`;
+      for (const svc of bf.services || []) {
+        const ok = svc.success ? '✅' : '❌';
+        const creds = svc.credentials ? ` (${svc.credentials.user}:${svc.credentials.pass})` : '';
+        text += `  ${ok} ${svc.service}:${svc.port} — ${svc.attempts} tentatives${creds}\n`;
+      }
+      text += '\n';
+    }
+
+    if (cr.sqlmap) {
+      text += '═══════════════════════════════════════════\n';
+      text += '3. SQL INJECTION\n';
+      text += '═══════════════════════════════════════════\n';
+      const sql = cr.sqlmap;
+      text += `  URL      : ${sql.url || sqlUrl}\n`;
+      text += `  Durée    : ${(sql.duration_seconds || 0).toFixed(1)}s\n`;
+      text += `  Vulnérable : ${sql.is_vulnerable ? '✅ OUI' : '❌ NON'}\n`;
+      for (const v of sql.vulnerabilities || []) {
+        text += `    → ${v.technique} sur ${v.parameter} (${Math.round((v.confidence || 0) * 100)}%)\n`;
+      }
+      text += '\n';
+    }
+
+    if (cr.vulns) {
+      text += '═══════════════════════════════════════════\n';
+      text += '4. SCAN DE VULNÉRABILITÉS\n';
+      text += '═══════════════════════════════════════════\n';
+      text += `  Services analysés : ${cr.vulns.total || 0}\n`;
+      for (const r of cr.vulns.results || []) {
+        if (r.cves?.length) {
+          text += `  Port ${r.port} (${r.product}): ${r.cves.length} CVE(s)\n`;
+          for (const cve of r.cves) {
+            text += `    ${cve.id} (${cve.severity}) — ${(cve.description || '').substring(0, 80)}\n`;
+          }
+        }
+      }
+      text += '\n';
+    }
+
+    if (cr.msf) {
+      text += '═══════════════════════════════════════════\n';
+      text += '5. METASPLOIT\n';
+      text += '═══════════════════════════════════════════\n';
+      text += `  Ports ouverts : ${(cr.msf.open_ports || []).length}\n`;
+      for (const p of cr.msf.open_ports || []) {
+        text += `    ${p.port}/${p.protocol} — ${p.service || '?'}\n`;
+      }
+      text += '\n';
+    }
+
     text += '═══════════════════════════════════════════\n';
     text += '           FIN DU RAPPORT DE CAMPAGNE          \n';
     text += '═══════════════════════════════════════════\n';
@@ -344,6 +440,12 @@ export default function CampaignsView() {
     if (text.includes('[ERREUR]')) return 'text-[#ff0040] font-bold';
     if (text.includes('[INFO]')) return 'text-[#606060]';
     if (text.includes('[CVE]')) return 'text-[#ff6600]';
+    if (text.includes('[SCAN]')) return 'text-[#00ff41]';
+    if (text.includes('[BRUTE]')) return 'text-[#0040ff]';
+    if (text.includes('[SQLMAP]')) return 'text-[#ff6600]';
+    if (text.includes('[VULN]')) return 'text-[#ff0040]';
+    if (text.includes('[MSF]')) return 'text-[#ff00ff]';
+    if (text.includes('[DB]')) return 'text-[#00ffff]';
     return 'text-[#c0c0c0]';
   };
 
@@ -352,7 +454,7 @@ export default function CampaignsView() {
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-[#c0c0c0] mb-1 uppercase tracking-wider">Campagnes d'attaque</h1>
-        <p className="text-sm text-[#606060]">Lancer une campagne complete : scan + bruteforce + sqlmap</p>
+        <p className="text-sm text-[#606060]">Campagne complete en 5 phases : Scan → Brute-force ALL → SQLi → Vuln Scan → Metasploit</p>
       </div>
 
       {/* Main Grid */}
@@ -361,8 +463,8 @@ export default function CampaignsView() {
         <section className="lg:col-span-5 flex flex-col gap-6">
           <div className="cyber-card overflow-hidden">
             <div className="bg-[#0a0a0a] border-b border-[rgba(255,0,64,0.3)] px-6 py-4 text-center">
-              <h2 className="text-lg font-bold text-[#c0c0c0] uppercase tracking-wider">Campagne Complete</h2>
-              <p className="text-sm text-[#a0a0a0] mt-0.5">Scan → Bruteforce → SQL Injection</p>
+                <h2 className="text-lg font-bold text-[#c0c0c0] uppercase tracking-wider">Campagne Complete 5-en-1</h2>
+                  <p className="text-sm text-[#a0a0a0] mt-0.5">Scan → Brute-force ALL → SQLi → Vuln Scan → Metasploit</p>
             </div>
             <div className="p-6">
               <div className="space-y-1">
@@ -377,7 +479,10 @@ export default function CampaignsView() {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-semibold uppercase tracking-wider text-[#606060]">Hote(s) / IP(s) cible</label>
+                <label className="text-xs font-semibold uppercase tracking-wider text-[#606060] flex items-center gap-2">
+                  Hote(s) / IP(s) cible
+                  <LabFillButton multiple onFill={(v) => setTarget(v)} />
+                </label>
                 <input type="text" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="192.168.1.50" className="cyber-input" />
               </div>
 
@@ -387,17 +492,23 @@ export default function CampaignsView() {
               </div>
 
               <div className="info-box">
-                <h3 className="text-sm font-bold uppercase tracking-wider">Audit complet</h3>
-                <p className="text-sm text-[#c0c0c0]">Execute en sequence : Scan reseau → Brute-force → SQL Injection</p>
+                <h3 className="text-sm font-bold uppercase tracking-wider">Audit complet en 5 phases</h3>
+                <p className="text-sm text-[#c0c0c0]">
+                  <span className="text-[#00ff41]">1. Scan réseau</span> →{' '}
+                  <span className="text-[#0040ff]">2. Brute-force ALL</span> →{' '}
+                  <span className="text-[#ff6600]">3. SQL Injection</span> →{' '}
+                  <span className="text-[#ff0040]">4. Vuln scan</span> →{' '}
+                  <span className="text-[#ff00ff]">5. Metasploit</span>
+                </p>
               </div>
 
               <div className="space-y-3 mt-4">
-                <h3 className="text-xs font-bold text-[#ff0040] uppercase tracking-wider">Bruteforce</h3>
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-[#606060]">Service</label>
-                  <select value={bfService} onChange={(e) => setBfService(e.target.value)} className="cyber-input">
-                    {['SSH','FTP','SFTP','Telnet','RDP'].map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
+                <h3 className="text-xs font-bold text-[#0040ff] uppercase tracking-wider">Bruteforce Multi-Services</h3>
+                <div className="flex flex-wrap gap-2 mb-3">
+                  <span className="px-2.5 py-1 text-[10px] font-mono font-bold rounded border bg-[rgba(0,64,255,0.1)] border-[#0040ff]/30 text-[#0040ff]">SSH:22</span>
+                  <span className="px-2.5 py-1 text-[10px] font-mono font-bold rounded border bg-[rgba(0,64,255,0.1)] border-[#0040ff]/30 text-[#0040ff]">FTP:21</span>
+                  <span className="px-2.5 py-1 text-[10px] font-mono font-bold rounded border bg-[rgba(0,64,255,0.1)] border-[#0040ff]/30 text-[#0040ff]">HTTP:80</span>
+                  <span className="px-2.5 py-1 text-[10px] font-mono font-bold rounded border bg-[rgba(0,64,255,0.1)] border-[#0040ff]/30 text-[#0040ff]">HTTPS:443</span>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-semibold uppercase tracking-wider text-[#606060]">Utilisateurs</label>
@@ -412,7 +523,10 @@ export default function CampaignsView() {
               <div className="space-y-3 mt-4">
                 <h3 className="text-xs font-bold text-[#ff0040] uppercase tracking-wider">SQL Injection</h3>
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-[#606060]">URL cible</label>
+                  <label className="text-xs font-semibold uppercase tracking-wider text-[#606060] flex items-center gap-2">
+                    URL cible
+                    <LabFillButton feature="sqli" onFill={(v) => setSqlUrl(v)} />
+                  </label>
                   <input type="text" value={sqlUrl} onChange={(e) => setSqlUrl(e.target.value)} placeholder="http://example.com/page.php?id=1" className="cyber-input" />
                 </div>
                 <div className="grid grid-cols-3 gap-3">
@@ -508,6 +622,54 @@ export default function CampaignsView() {
                   <FileText className="h-3.5 w-3.5" /> Rapport
                 </button>
               </div>
+
+              {/* Campaign Summary Banner */}
+              {results.type === 'campagne' && (
+                <div className={`rounded border p-5 mt-2 ${results.success ? 'border-[rgba(0,255,65,0.3)] bg-[rgba(0,255,65,0.06)]' : 'border-[rgba(255,0,64,0.3)] bg-[rgba(255,0,64,0.08)]'}`}>
+                  <div className="flex items-center gap-3 mb-3">
+                    {results.success ? <CheckCircle2 className="h-6 w-6 text-[#00ff41]" /> : <AlertTriangle className="h-6 w-6 text-[#ff0040]" />}
+                    <div>
+                      <h3 className={`font-bold text-sm ${results.success ? 'text-[#00ff41]' : 'text-[#ff0040]'}`}>
+                        {results.success ? 'CAMPAGNE TERMINÉE' : 'CAMPAGNE INTERROMPUE'}
+                      </h3>
+                      <p className="text-xs text-[#606060]">{results.target}</p>
+                    </div>
+                  </div>
+                  {results.success && (
+                    <div className="grid grid-cols-5 gap-2 text-center">
+                      <div className="bg-[#0a0a0a] rounded p-2 border border-[rgba(0,255,65,0.15)]">
+                        <div className="text-[#00ff41] text-lg font-bold">{campaignResults?.scan?.total_hosts || '—'}</div>
+                        <div className="text-[10px] text-[#606060]">Hôtes</div>
+                      </div>
+                      <div className="bg-[#0a0a0a] rounded p-2 border border-[rgba(0,255,65,0.15)]">
+                        <div className="text-[#00ff41] text-lg font-bold">{campaignResults?.scan?.total_open_ports || '—'}</div>
+                        <div className="text-[10px] text-[#606060]">Ports ouverts</div>
+                      </div>
+                      <div className="bg-[#0a0a0a] rounded p-2 border border-[rgba(0,255,65,0.15)]">
+                        <div className="text-lg font-bold text-[#0040ff]">
+                          {campaignResults?.bruteforce?.services?.filter(s => s.success).length || 0}
+                        </div>
+                        <div className="text-[10px] text-[#606060]">Accès trouvés</div>
+                      </div>
+                      <div className="bg-[#0a0a0a] rounded p-2 border border-[rgba(0,255,65,0.15)]">
+                        <div className="text-lg font-bold text-[#ff6600]">
+                          {campaignResults?.sqlmap?.is_vulnerable ? '✓' : '—'}
+                        </div>
+                        <div className="text-[10px] text-[#606060]">SQLi</div>
+                      </div>
+                      <div className="bg-[#0a0a0a] rounded p-2 border border-[rgba(0,255,65,0.15)]">
+                        <div className="text-lg font-bold text-[#ff00ff]">
+                          {campaignResults?.msf?.open_ports?.length || '—'}
+                        </div>
+                        <div className="text-[10px] text-[#606060]">MSF</div>
+                      </div>
+                    </div>
+                  )}
+                  {results.error && (
+                    <p className="text-xs text-[#ff0040] mt-2">Erreur: {results.error}</p>
+                  )}
+                </div>
+              )}
 
               {/* Scan Results */}
               {results.details && (

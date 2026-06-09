@@ -2,12 +2,13 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   LayoutDashboard, Network, Globe, Bug, Target, Shield,
   Droplets, Terminal, Wifi, Zap, FileText, Activity,
-  Bot, Server, Cpu, Clock,
-  ChevronDown, Lock, Menu,
+  Bot, Server, Cpu, Clock, User, FlaskConical,
+  ChevronDown, Lock, Menu, FileSignature, LogOut,
 } from 'lucide-react';
 import MatrixRain from './Common/MatrixRain.jsx';
 import DataStream from './Common/DataStream.jsx';
 import GridOverlay from './Common/GridOverlay.jsx';
+import { useAuth } from './AuthContext.jsx';
 
 /* ─── SIDEBAR NAVIGATION STRUCTURE ─── */
 const NAV_GROUPS = [
@@ -51,6 +52,9 @@ const NAV_GROUPS = [
     items: [
       { id: 'automation', label: 'Automation', icon: Bot, nav: ['automation'] },
       { id: 'hosts', label: 'Hosts', icon: Server, nav: ['hosts'] },
+      { id: 'profile', label: 'Profil', icon: User, nav: ['profile'] },
+      { id: 'lab', label: 'Lab', icon: FlaskConical, nav: ['lab'] },
+      { id: 'authorizations', label: 'Autorisations', icon: FileSignature, nav: ['authorizations'] },
     ],
   },
 ];
@@ -133,6 +137,44 @@ function SystemStatus() {
       <span className="text-[9px] text-cyber-text-dim tracking-widest uppercase">
         {isSafe ? 'SAFE::MODE' : isUnsafe ? 'UNSAFE::MODE' : 'CHECKING...'}
       </span>
+    </div>
+  );
+}
+
+/* ─── AUTHORIZATION BADGE ─── */
+function AuthBadge() {
+  const { authorization, hasAuthorization } = useAuth();
+  if (!hasAuthorization) return null;
+  return (
+    <div className="hidden sm:flex items-center gap-1.5 border border-[rgba(0,64,255,0.3)] bg-[rgba(0,64,255,0.08)] px-2.5 py-1.5 rounded-sm" title={`Autorisation: ${authorization.reference}`}>
+      <FileSignature className="h-3 w-3 text-[#0040ff]" />
+      <span className="text-[9px] text-[#0040ff] font-mono tracking-wider uppercase max-w-[120px] truncate">
+        {authorization.reference}
+      </span>
+    </div>
+  );
+}
+
+/* ─── LOGOUT BUTTON (sidebar) ─── */
+function SidebarLogout() {
+  const { logout, user } = useAuth();
+  return (
+    <div className="border-t border-cyber-red/10 px-3 py-3 space-y-2">
+      <button
+        type="button"
+        onClick={logout}
+        className="w-full flex items-center gap-2 px-3 py-2 rounded-sm text-[10px] font-medium tracking-wider uppercase
+          text-[#505050] hover:text-[#ff0040] hover:bg-cyber-red/5 transition-all duration-200 group"
+        title="Se déconnecter"
+      >
+        <LogOut className="h-3.5 w-3.5 text-[#404040] group-hover:text-[#ff0040] transition-colors" />
+        <span>Déconnexion</span>
+        <span className="ml-auto text-[8px] text-[#303030] font-mono normal-case">{user?.username || ''}</span>
+      </button>
+      <div className="flex items-center justify-between">
+        <span className="text-[8px] text-[#303030] tracking-wider">SYS v3.0</span>
+        <span className="text-[8px] text-[#303030] tracking-wider">NAV::LOCKED</span>
+      </div>
     </div>
   );
 }
@@ -228,9 +270,31 @@ export default function Layout({ view, onNavigate, children }) {
       <style>{VIEW_TRANSITION_STYLES}</style>
 
       {/* Background effects */}
-      <MatrixRain color="#ff0040" secondaryColor="#0040ff" />
+      <MatrixRain color="#001a4d" secondaryColor="#003380" />
       <DataStream count={15} />
       <GridOverlay />
+
+      {/* ══════════════════════════════════════════════
+          FLOATING SIDEBAR TOGGLE (toujours visible)
+          Suit le scroll — position fixed en haut à gauche
+          ══════════════════════════════════════════════ */}
+      <button
+        type="button"
+        onClick={toggleSidebar}
+        className={`
+          fixed top-4 z-[60] p-2 rounded-sm
+          border border-cyber-red/20
+          bg-cyber-black/80 backdrop-blur-md
+          text-[#505050] hover:text-cyber-red hover:border-cyber-red/40
+          transition-all duration-300 ease-in-out
+          hover:shadow-[0_0_12px_rgba(255,0,64,0.15)]
+          ${sidebarOpen ? 'left-[228px]' : 'left-4'}
+        `}
+        aria-label={sidebarOpen ? 'Fermer la navigation' : 'Ouvrir la navigation'}
+        title={sidebarOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+      >
+        <Menu className="h-4 w-4" />
+      </button>
 
       {/* ══════════════════════════════════════════════
           SIDEBAR
@@ -410,13 +474,8 @@ export default function Layout({ view, onNavigate, children }) {
           ))}
         </nav>
 
-        {/* ── Sidebar footer ── */}
-        <div className="border-t border-cyber-red/10 px-3 py-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[8px] text-[#303030] tracking-wider">SYS v3.0</span>
-            <span className="text-[8px] text-[#303030] tracking-wider">NAV::LOCKED</span>
-          </div>
-        </div>
+        {/* ── Sidebar footer with logout ── */}
+        <SidebarLogout />
       </aside>
 
       {/* ══════════════════════════════════════════════
@@ -444,18 +503,6 @@ export default function Layout({ view, onNavigate, children }) {
           <div className="flex items-center justify-between gap-4">
             {/* Left side */}
             <div className="flex items-center gap-3">
-              {/* Hamburger toggle (visible when sidebar is closed) */}
-              {!sidebarOpen && (
-                <button
-                  type="button"
-                  onClick={toggleSidebar}
-                  className="p-1.5 rounded hover:bg-cyber-red/10 transition-colors text-[#404040] hover:text-cyber-red"
-                  aria-label="Ouvrir la navigation"
-                >
-                  <Menu className="h-4 w-4" />
-                </button>
-              )}
-
               {/* Active page indicator */}
               <div className="hidden sm:flex items-center gap-2">
                 <span className="inline-block w-1.5 h-1.5 rounded-sm bg-cyber-red" style={{ boxShadow: '0 0 6px rgba(255,0,64,0.5)' }} />
@@ -467,6 +514,7 @@ export default function Layout({ view, onNavigate, children }) {
 
             {/* Right side */}
             <div className="flex items-center gap-3">
+              <AuthBadge />
               <SystemStatus />
               <RealtimeClock />
             </div>
